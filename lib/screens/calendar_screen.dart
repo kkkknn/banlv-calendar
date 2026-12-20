@@ -1,0 +1,1632 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../domain/schedule_engine.dart';
+import '../domain/statistics.dart';
+import '../models/models.dart';
+import '../state/app_controller.dart';
+import '../state/app_scope.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import 'day_shift_sheet.dart';
+import 'shift_types_screen.dart';
+
+const String _restoreBrush = '__restore_template__';
+
+class CalendarScreen extends StatefulWidget {
+  const CalendarScreen({super.key, required this.onOpenRoster});
+
+  final VoidCallback onOpenRoster;
+
+  @override
+  State<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends State<CalendarScreen> {
+  late DateTime _visibleMonth;
+  late DateTime _selectedDate;
+  late DateTime _now;
+  Timer? _ticker;
+  AppController? _controller;
+  bool _quickMode = false;
+  String? _quickBrushId;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = DateTime.now();
+    _visibleMonth = DateTime(_now.year, _now.month);
+    _selectedDate = dateOnly(_now);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final AppController controller = AppScope.of(context, listen: false);
+    if (_controller != controller) {
+      _controller = controller;
+      _now = controller.now;
+      _visibleMonth = DateTime(_now.year, _now.month);
+      _selectedDate = dateOnly(_now);
+    }
+    _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _now = controller.now);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  void _moveMonth(int delta) {
+    final DateTime target = DateTime(
+      _visibleMonth.year,
+      _visibleMonth.month + delta,
+    );
+    final int day = math.min(
+      _selectedDate.day,
+      daysInMonth(target.year, target.month),
+    );
+    setState(() {
+      _visibleMonth = target;
+      _selectedDate = DateTime(target.year, target.month, day);
+    });
+  }
+
+  void _goToday() {
+    final DateTime today = dateOnly(_now);
+    setState(() {
+      _visibleMonth = DateTime(today.year, today.month);
+      _selectedDate = today;
+    });
+  }
+
+  Future<void> _selectDate(AppController controller, DateTime date) async {
+    final bool tappedCurrentMonth = isSameMonth(date, _visibleMonth);
+    setState(() {
+      _selectedDate = dateOnly(date);
+      _visibleMonth = DateTime(date.year, date.month);
+    });
+    if (!tappedCurrentMonth) return;
+    if (_quickMode) {
+      await _paintDate(controller, dateOnly(date));
+    } else {
+      await _editDate(controller, dateOnly(date));
+    }
+  }
+
+  void _showEditFeedback(
+    AppController controller,
+    DateTime date, {
+    required bool hadOverride,
+    required String? previousId,
+    required String label,
+  }) {
+    if (!mounted) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          // Keep the quick brush palette uncovered while painting several days.
+          margin: EdgeInsets.fromLTRB(16, 0, 16, _quickMode ? 124 : 16),
+          content: Text('${date.month}月${date.day}日 · $label'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () async {
+              if (hadOverride) {
+                await controller.setOverride(date, previousId);
+              } else {
+                await controller.restoreToTemplate(date);
+              }
+            },
+          ),
+        ),
+      );
+  }
+
+  void _toggleQuickMode(AppData data) {
+    setState(() {
+      _quickMode = !_quickMode;
+      if (_quickMode) {
+        final bool valid =
+            _quickBrushId == _restoreBrush
+                ? data.hasActiveSchedule
+                : data.shiftById(_quickBrushId) != null;
+        if (!valid) {
+          _quickBrushId =
+              data.workingShifts.isNotEmpty
+                  ? data.workingShifts.first.id
+                  : (data.shifts.isNotEmpty ? data.shifts.first.id : null);
+        }
+        _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
+      }
+    });
+  }
+
+  Future<void> _paintDate(AppController controller, DateTime date) async {
+    final String? brush = _quickBrushId;
+    if (brush == null) return;
+    final AppData before = controller.data;
+    final String key = dateKey(date);
+    final bool hadOverride = before.overrides.containsKey(key);
+    final String? previousId = before.overrides[key];
+    if (brush == _restoreBrush) {
+      if (!hadOverride) return;
+      await controller.restoreToTemplate(date);
+      _showEditFeedback(
+        controller,
+        date,
+        hadOverride: true,
+        previousId: previousId,
+        label: '已恢复模板排班',
+      );
+      return;
+    }
+    final ShiftType? shift = before.shiftById(brush);
+    if (shift == null) return;
+    if (ScheduleEngine.effectiveShiftId(before, date) == brush) return;
+    await controller.setOverride(date, brush);
+    _showEditFeedback(
+      controller,
+      date,
+      hadOverride: hadOverride,
+      previousId: previousId,
+      label: '已铺 ${shift.name}',
+    );
+  }
+
+  Future<void> _editDate(AppController controller, DateTime date) async {
+    final AppData before = controller.data;
+    final String key = dateKey(date);
+    final bool hadOverride = before.overrides.containsKey(key);
+    final String? previousId = before.overrides[key];
+    final DayEditResult? result = await showDayShiftSheet(
+      context,
+      controller,
+      date,
+    );
+    if (result == null || !mounted) return;
+    if (result.restore) {
+      await controller.restoreToTemplate(date);
+    } else {
+      await controller.setOverride(date, result.shiftId);
+    }
+    if (!mounted) return;
+    final String label =
+        result.restore
+            ? '已恢复模板排班'
+            : result.shiftId == null
+            ? '已清空 ${date.month}月${date.day}日 的班次'
+            : '已改为 ${before.shiftById(result.shiftId)?.name ?? '新班次'}';
+    _showEditFeedback(
+      controller,
+      date,
+      hadOverride: hadOverride,
+      previousId: previousId,
+      label: label,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppController controller = AppScope.of(context);
+    final AppData data = controller.data;
+    final DutySnapshot duty = ScheduleEngine.nextShift(data, _now);
+    final PeriodStats monthStats = StatisticsEngine.forMonth(
+      data,
+      _visibleMonth.year,
+      _visibleMonth.month,
+    );
+
+    final String? brushId =
+        _quickBrushId == _restoreBrush || data.shiftById(_quickBrushId) != null
+            ? _quickBrushId
+            : null;
+
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: (DragEndDetails details) {
+              final double velocity = details.primaryVelocity ?? 0;
+              if (velocity > 240) {
+                _moveMonth(-1);
+              } else if (velocity < -240) {
+                _moveMonth(1);
+              }
+            },
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const Expanded(child: AppLogo(size: 35)),
+                      _TodayChip(now: _now),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (!data.hasActiveSchedule && data.overrides.isEmpty)
+                    _WelcomeHero(onOpenRoster: widget.onOpenRoster)
+                  else
+                    _DutyHero(
+                      snapshot: duty,
+                      onOpenRoster: widget.onOpenRoster,
+                    ),
+                  const SizedBox(height: 24),
+                  _MonthHeading(
+                    month: _visibleMonth,
+                    workDays: monthStats.workDayCount,
+                    workMinutes: monthStats.workMinutes,
+                    isCurrentMonth: isSameMonth(_visibleMonth, _now),
+                    quickMode: _quickMode,
+                    onToggleQuick: () => _toggleQuickMode(data),
+                    onPrevious: () => _moveMonth(-1),
+                    onNext: () => _moveMonth(1),
+                    onToday: _goToday,
+                  ),
+                  const SizedBox(height: 15),
+                  const _WeekdayHeader(),
+                  const SizedBox(height: 7),
+                  _MonthGrid(
+                    data: data,
+                    visibleMonth: _visibleMonth,
+                    selectedDate: _selectedDate,
+                    today: dateOnly(_now),
+                    onSelect: (DateTime date) {
+                      _selectDate(controller, date);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _ShiftLegend(shifts: data.shifts),
+                  const SizedBox(height: 16),
+                  _SelectedDayCard(
+                    data: data,
+                    date: _selectedDate,
+                    today: dateOnly(_now),
+                    onEdit: () => _editDate(controller, _selectedDate),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_quickMode)
+          _QuickPaintBar(
+            data: data,
+            brushId: brushId,
+            onBrushSelected: (String id) {
+              setState(() => _quickBrushId = id);
+            },
+            onDone: () => setState(() => _quickMode = false),
+            onOpenRoster: () {
+              setState(() => _quickMode = false);
+              widget.onOpenRoster();
+            },
+            onManageShifts: () {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const ShiftTypesScreen(),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _QuickPaintBar extends StatelessWidget {
+  const _QuickPaintBar({
+    required this.data,
+    required this.brushId,
+    required this.onBrushSelected,
+    required this.onDone,
+    required this.onOpenRoster,
+    required this.onManageShifts,
+  });
+
+  final AppData data;
+  final String? brushId;
+  final ValueChanged<String> onBrushSelected;
+  final VoidCallback onDone;
+  final VoidCallback onOpenRoster;
+  final VoidCallback onManageShifts;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      key: const ValueKey<String>('quick-paint-bar'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 11),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.divider)),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x16233B32),
+            blurRadius: 18,
+            offset: Offset(0, -5),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const IconOrb(
+                icon: Icons.brush_rounded,
+                color: AppColors.terraSoft,
+                iconColor: AppColors.danger,
+                size: 32,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '快速排班中',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      '点日期，直接铺上选中的班次；只改当天。',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                key: const ValueKey<String>('quick-mode-done'),
+                onPressed: onDone,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('完成'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              children: <Widget>[
+                ...data.shifts.map((ShiftType shift) {
+                  final bool selected = brushId == shift.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 7),
+                    child: Material(
+                      color:
+                          selected
+                              ? shiftSoftBackground(shift.colorValue)
+                              : AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color:
+                              selected
+                                  ? Color(shift.colorValue)
+                                  : AppColors.divider,
+                          width: selected ? 1.8 : 1,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: ValueKey<String>('quick-brush-${shift.id}'),
+                        onTap: () => onBrushSelected(shift.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              ShiftGlyph(
+                                shift: shift,
+                                size: 28,
+                                radius: 9,
+                                fontSize: 12,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                shift.name,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              if (selected) ...<Widget>[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 14,
+                                  color: Color(shift.colorValue),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                if (data.hasActiveSchedule) ...<Widget>[
+                  _QuickToolChip(
+                    key: const ValueKey<String>('quick-brush-restore'),
+                    icon: Icons.restore_rounded,
+                    label: '模板原班',
+                    selected: brushId == _restoreBrush,
+                    onTap: () => onBrushSelected(_restoreBrush),
+                  ),
+                ],
+                Container(
+                  width: 1,
+                  height: 24,
+                  margin: const EdgeInsets.only(left: 3, right: 10),
+                  color: AppColors.divider,
+                ),
+                _QuickToolChip(
+                  key: const ValueKey<String>('quick-action-roster'),
+                  icon: Icons.event_repeat_rounded,
+                  label: '轮换模板',
+                  onTap: onOpenRoster,
+                ),
+                _QuickToolChip(
+                  key: const ValueKey<String>('quick-action-shifts'),
+                  icon: Icons.add_rounded,
+                  label: '新班次',
+                  onTap: onManageShifts,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickToolChip extends StatelessWidget {
+  const _QuickToolChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 7),
+      child: Material(
+        color:
+            selected
+                ? AppColors.sage
+                : AppColors.paperDeep.withValues(alpha: 0.42),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? AppColors.forest : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? AppColors.forest : AppColors.inkSoft,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontSize: 12.5,
+                    color: selected ? AppColors.forest : AppColors.inkSoft,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TodayChip extends StatelessWidget {
+  const _TodayChip({required this.now});
+
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: AppColors.terra,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '${now.month}月${now.day}日 · ${shiftDayLabel(now.weekday)}',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WelcomeHero extends StatelessWidget {
+  const _WelcomeHero({required this.onOpenRoster});
+
+  final VoidCallback onOpenRoster;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xFF24584C), AppColors.forestDark],
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x30204C41),
+            blurRadius: 28,
+            offset: Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: CustomPaint(painter: _HeroDecorPainter()),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.11),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '你的第一张轮班表',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: AppColors.white,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      const BrandMark(size: 48, light: true),
+                    ],
+                  ),
+                  const SizedBox(height: 15),
+                  Text(
+                    '把日子，排成\n自己喜欢的节奏。',
+                    style: theme.textTheme.headlineLarge?.copyWith(
+                      color: AppColors.white,
+                      fontSize: 29,
+                      height: 1.22,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    '选一套模板和开始日期，日历会自动铺好班次；临时改班也只需点一下。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.white.withValues(alpha: 0.74),
+                      height: 1.55,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    key: const ValueKey<String>('empty-start-button'),
+                    onPressed: onOpenRoster,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.amber,
+                      foregroundColor: AppColors.ink,
+                      minimumSize: const Size(0, 48),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text('去排一套轮班'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DutyHero extends StatelessWidget {
+  const _DutyHero({required this.snapshot, required this.onOpenRoster});
+
+  final DutySnapshot snapshot;
+  final VoidCallback onOpenRoster;
+
+  String _formatCountdown(Duration duration) {
+    final int days = duration.inDays;
+    final int hours = duration.inHours % 24;
+    final int minutes = duration.inMinutes % 60;
+    final int seconds = duration.inSeconds % 60;
+    final String clock =
+        '${twoDigits(hours)}:${twoDigits(minutes)}:${twoDigits(seconds)}';
+    return days > 0 ? '$days天 $clock' : clock;
+  }
+
+  String _targetDateLabel(DateTime date) {
+    final int offset = calendarDaysBetween(snapshot.today, date);
+    if (offset == 0) return '今天';
+    if (offset == 1) return '明天';
+    if (offset == 2) return '后天';
+    return '${date.month}月${date.day}日 · ${shiftDayLabel(date.weekday)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DutyPhase phase = snapshot.phase;
+    final bool working = snapshot.isWorking;
+    final ShiftType? target =
+        working ? snapshot.activeShift : snapshot.nextShift;
+    final DateTime? targetDay = working ? snapshot.activeDay : snapshot.nextDay;
+    final bool resting = phase == DutyPhase.restingToday;
+    final String status;
+    final String countdownCaption;
+    switch (phase) {
+      case DutyPhase.working:
+        status = '正在当班';
+        countdownCaption = '距下班';
+      case DutyPhase.upcomingToday:
+        status = resting ? '今天休息' : '今天有班';
+        countdownCaption = '距上班';
+      case DutyPhase.restingToday:
+        status = '今天休息';
+        countdownCaption = target == null ? '暂无后续班次' : '距下一班';
+      case DutyPhase.betweenShifts:
+        status = '今日已下班';
+        countdownCaption = '距下一班';
+      case DutyPhase.unscheduled:
+        status = snapshot.nextShift != null ? '排班尚未开始' : '还没有班表';
+        countdownCaption = snapshot.nextShift != null ? '距首班' : '距上班';
+    }
+
+    final String countdown =
+        target == null ? '休息中' : _formatCountdown(snapshot.countdown);
+    final bool longCountdown = snapshot.countdown.inDays > 0;
+    final String shiftContext =
+        target == null
+            ? '当前没有更晚的班次'
+            : '${_targetDateLabel(targetDay!)} · ${target.name} ${target.timeRange}';
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xFF24584C), AppColors.forestDark],
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x32204C41),
+            blurRadius: 28,
+            offset: Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: CustomPaint(painter: _HeroDecorPainter()),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.11),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color:
+                                    working ? AppColors.terra : AppColors.amber,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              status,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: AppColors.white,
+                                letterSpacing: 0.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      if (resting)
+                        const _RestDoodle()
+                      else
+                        TextButton.icon(
+                          onPressed: onOpenRoster,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.white.withValues(
+                              alpha: 0.8,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            minimumSize: const Size(0, 32),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.tune_rounded, size: 15),
+                          label: const Text(
+                            '看轮班',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    countdownCaption,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.white.withValues(alpha: 0.68),
+                      letterSpacing: 0.7,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      countdown,
+                      key: const ValueKey<String>('duty-countdown'),
+                      style: tabularStyle(
+                        theme.textTheme.displayMedium,
+                      ).copyWith(
+                        color: AppColors.white,
+                        fontSize: longCountdown || target == null ? 32 : 42,
+                        letterSpacing: longCountdown ? -0.6 : 0.4,
+                        fontWeight: FontWeight.w700,
+                        height: 1.22,
+                      ),
+                    ),
+                  ),
+                  if (working) ...<Widget>[
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: snapshot.remainingPercent / 100,
+                        minHeight: 5,
+                        backgroundColor: Colors.white.withValues(alpha: 0.12),
+                        color: AppColors.amber,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 13),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.075),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        if (target != null) ...<Widget>[
+                          ShiftGlyph(shift: target, size: 36),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                target == null ? '给自己留一点空白' : target.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: AppColors.white,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                shiftContext,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: AppColors.white.withValues(
+                                    alpha: 0.67,
+                                  ),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (working && target != null)
+                          Text(
+                            '至 ${formatClockMinute(target.endMinute)}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: AppColors.amber,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RestDoodle extends StatelessWidget {
+  const _RestDoodle();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const Icon(Icons.wb_sunny_outlined, size: 18, color: AppColors.amber),
+        const SizedBox(width: 5),
+        Text(
+          '慢下来，也很好',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: AppColors.white.withValues(alpha: 0.7),
+            fontSize: 11.5,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HeroDecorPainter extends CustomPainter {
+  const _HeroDecorPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint line =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.white.withValues(alpha: 0.075);
+    canvas.drawCircle(
+      Offset(size.width * 0.91, size.height * 0.04),
+      size.width * 0.35,
+      line,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.91, size.height * 0.04),
+      size.width * 0.49,
+      line,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.04, size.height * 0.98),
+      size.width * 0.26,
+      line,
+    );
+    final Paint sun = Paint()..color = AppColors.amber.withValues(alpha: 0.62);
+    canvas.drawCircle(Offset(size.width * 0.82, size.height * 0.28), 4.5, sun);
+    final Paint dots = Paint()..color = Colors.white.withValues(alpha: 0.12);
+    for (var row = 0; row < 3; row++) {
+      for (var col = 0; col < 4; col++) {
+        canvas.drawCircle(
+          Offset(size.width - 28 - col * 11, 64 + row * 11),
+          1.35,
+          dots,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HeroDecorPainter oldDelegate) => false;
+}
+
+class _MonthHeading extends StatelessWidget {
+  const _MonthHeading({
+    required this.month,
+    required this.workDays,
+    required this.workMinutes,
+    required this.isCurrentMonth,
+    required this.quickMode,
+    required this.onToggleQuick,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onToday,
+  });
+
+  final DateTime month;
+  final int workDays;
+  final int workMinutes;
+  final bool isCurrentMonth;
+  final bool quickMode;
+  final VoidCallback onToggleQuick;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final String summary =
+        workDays == 0
+            ? '这个月还是一张白纸'
+            : '$workDays 个工作日 · ${formatHours(workMinutes)}';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 7,
+                runSpacing: 4,
+                children: <Widget>[
+                  Text(
+                    '${month.year}年 ${month.month}月',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontSize: 25,
+                    ),
+                  ),
+                  if (!isCurrentMonth)
+                    GestureDetector(
+                      onTap: onToday,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.terraSoft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '回到今天',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: AppColors.danger,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                summary,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.inkSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+        _QuickModeButton(active: quickMode, onTap: onToggleQuick),
+        const SizedBox(width: 7),
+        _RoundArrowButton(
+          icon: Icons.chevron_left_rounded,
+          tooltip: '上个月',
+          onTap: onPrevious,
+        ),
+        const SizedBox(width: 7),
+        _RoundArrowButton(
+          icon: Icons.chevron_right_rounded,
+          tooltip: '下个月',
+          onTap: onNext,
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickModeButton extends StatelessWidget {
+  const _QuickModeButton({required this.active, required this.onTap});
+
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: active ? '完成快速排班' : '快速排班',
+      child: Material(
+        key: const ValueKey<String>('quick-mode-toggle'),
+        color: active ? AppColors.terra : AppColors.surface,
+        shape: const CircleBorder(side: BorderSide(color: Color(0x11000000))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(
+              active ? Icons.check_rounded : Icons.brush_rounded,
+              size: 20,
+              color: active ? AppColors.white : AppColors.forest,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundArrowButton extends StatelessWidget {
+  const _RoundArrowButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      shape: const CircleBorder(side: BorderSide(color: Color(0x11000000))),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+        padding: EdgeInsets.zero,
+        icon: Icon(icon, size: 23),
+      ),
+    );
+  }
+}
+
+class _WeekdayHeader extends StatelessWidget {
+  const _WeekdayHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: List<Widget>.generate(7, (int index) {
+        final bool weekend = index >= 5;
+        return Expanded(
+          child: Center(
+            child: Text(
+              const <String>['一', '二', '三', '四', '五', '六', '日'][index],
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: weekend ? AppColors.terra : AppColors.inkSoft,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _MonthGrid extends StatelessWidget {
+  const _MonthGrid({
+    required this.data,
+    required this.visibleMonth,
+    required this.selectedDate,
+    required this.today,
+    required this.onSelect,
+  });
+
+  final AppData data;
+  final DateTime visibleMonth;
+  final DateTime selectedDate;
+  final DateTime today;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final int days = daysInMonth(visibleMonth.year, visibleMonth.month);
+    final int leading =
+        DateTime(visibleMonth.year, visibleMonth.month, 1).weekday - 1;
+    final int cellCount = ((leading + days + 6) ~/ 7) * 7;
+    final List<Widget> cells = <Widget>[];
+    for (var index = 0; index < cellCount; index++) {
+      final DateTime date = DateTime(
+        visibleMonth.year,
+        visibleMonth.month,
+        1 + index - leading,
+      );
+      final bool inMonth = date.month == visibleMonth.month;
+      cells.add(
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(2.6),
+            child: _DayTile(
+              date: date,
+              shift: inMonth ? ScheduleEngine.shiftFor(data, date) : null,
+              inMonth: inMonth,
+              isToday: isSameDate(date, today),
+              isSelected: isSameDate(date, selectedDate),
+              onTap: () => onSelect(date),
+            ),
+          ),
+        ),
+      );
+    }
+    return Column(
+      children: List<Widget>.generate(cellCount ~/ 7, (int row) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: cells.sublist(row * 7, row * 7 + 7),
+        );
+      }),
+    );
+  }
+}
+
+class _DayTile extends StatelessWidget {
+  const _DayTile({
+    required this.date,
+    required this.shift,
+    required this.inMonth,
+    required this.isToday,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final DateTime date;
+  final ShiftType? shift;
+  final bool inMonth;
+  final bool isToday;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasShift = shift != null;
+    final bool off = shift?.isOff ?? false;
+    final Color background =
+        !hasShift
+            ? (inMonth
+                ? AppColors.surface.withValues(alpha: 0.58)
+                : Colors.transparent)
+            : Color(shift!.colorValue);
+    final Color foreground =
+        !hasShift ? AppColors.inkSoft : shiftForeground(shift!.colorValue);
+
+    Widget tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      height: 55,
+      decoration: BoxDecoration(
+        color: inMonth ? background : Colors.transparent,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color:
+              isSelected
+                  ? AppColors.terra
+                  : hasShift
+                  ? Colors.transparent
+                  : (inMonth ? const Color(0x0F1E2926) : Colors.transparent),
+          width: isSelected ? 2.4 : 1,
+        ),
+        boxShadow:
+            isSelected
+                ? const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x1F8A4B37),
+                    blurRadius: 8,
+                    offset: Offset(0, 3),
+                  ),
+                ]
+                : null,
+      ),
+      padding: const EdgeInsets.fromLTRB(5, 4, 5, 4),
+      child: Opacity(
+        opacity: inMonth ? 1 : 0.38,
+        child: Stack(
+          children: <Widget>[
+            Align(
+              alignment: Alignment.topLeft,
+              child: Container(
+                width: 23,
+                height: 23,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color:
+                      isToday
+                          ? (hasShift && !off
+                              ? Colors.white.withValues(alpha: 0.2)
+                              : AppColors.ink)
+                          : Colors.transparent,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${date.day}',
+                  style: tabularStyle(
+                    const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
+                  ).copyWith(
+                    color: isToday ? AppColors.white : foreground,
+                    fontWeight: isToday ? FontWeight.w800 : FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            if (hasShift && off)
+              Positioned.fill(
+                top: 20,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 1),
+                    child: Text(
+                      shift!.shortLabel,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: shift!.shortLabel.length > 1 ? 11.5 : 14,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (hasShift && !off)
+              Positioned(
+                left: 3,
+                right: 1,
+                bottom: 1,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      shift!.shortLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.clip,
+                      style: TextStyle(
+                        fontSize: shift!.shortLabel.length > 1 ? 11 : 14,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                        color: foreground,
+                      ),
+                    ),
+                    if (shift!.shortLabel.length == 1) ...<Widget>[
+                      const SizedBox(width: 1),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomRight,
+                          child: Text(
+                            '${(shift!.workMinutes / 60).toStringAsFixed(shift!.workMinutes % 60 == 0 ? 0 : 1)}h',
+                            style: tabularStyle(
+                              const TextStyle(
+                                fontSize: 8.2,
+                                height: 1.05,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ).copyWith(
+                              color: foreground.withValues(alpha: 0.78),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    tile = Semantics(
+      button: true,
+      selected: isSelected,
+      label:
+          '${date.month}月${date.day}日 ${shift?.name ?? (inMonth ? '未排班' : '')}${isToday ? ' 今天' : ''}',
+      child: tile,
+    );
+    return GestureDetector(
+      key: ValueKey<String>('day-${dateKey(date)}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: tile,
+    );
+  }
+}
+
+class _ShiftLegend extends StatelessWidget {
+  const _ShiftLegend({required this.shifts});
+
+  final List<ShiftType> shifts;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: shifts
+            .asMap()
+            .entries
+            .map((MapEntry<int, ShiftType> entry) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  right: entry.key == shifts.length - 1 ? 0 : 15,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: Color(entry.value.colorValue),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      entry.value.name,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.inkSoft,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            })
+            .toList(growable: false),
+      ),
+    );
+  }
+}
+
+class _SelectedDayCard extends StatelessWidget {
+  const _SelectedDayCard({
+    required this.data,
+    required this.date,
+    required this.today,
+    required this.onEdit,
+  });
+
+  final AppData data;
+  final DateTime date;
+  final DateTime today;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ShiftType? shift = ScheduleEngine.shiftFor(data, date);
+    final bool overridden = ScheduleEngine.hasOverride(data, date);
+    final bool isToday = isSameDate(date, today);
+    final String dateLabel =
+        '${isToday ? '今天 · ' : ''}${date.month}月${date.day}日 ${shiftDayLabel(date.weekday)}';
+    final String subtitle;
+    if (shift == null) {
+      subtitle = '这一天还没有安排';
+    } else if (shift.isOff) {
+      subtitle = isToday ? '休息日，今天慢下来' : '休息日，不计入工时';
+    } else {
+      subtitle =
+          '${shift.timeRange} · 计入 ${formatMinutesAsClock(shift.workMinutes)}';
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
+      child: Row(
+        children: <Widget>[
+          if (shift != null)
+            ShiftGlyph(shift: shift, size: 46)
+          else
+            Container(
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.paperDeep.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: const Icon(
+                Icons.calendar_today_rounded,
+                size: 20,
+                color: AppColors.inkFaint,
+              ),
+            ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        dateLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: AppColors.inkSoft,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    if (overridden) ...<Widget>[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.terraSoft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '单日调整',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: AppColors.danger,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  shift?.name ?? '未排班',
+                  key: const ValueKey<String>('selected-shift-name'),
+                  style: theme.textTheme.titleMedium?.copyWith(fontSize: 17),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            key: const ValueKey<String>('edit-selected-day'),
+            onPressed: onEdit,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.sage,
+              foregroundColor: AppColors.forest,
+              minimumSize: const Size(0, 42),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+            icon: const Icon(Icons.edit_rounded, size: 15),
+            label: const Text(
+              '改班',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
