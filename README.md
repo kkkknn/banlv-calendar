@@ -4,9 +4,9 @@
 
 **班刻**是一款原创、离线优先的 Android 轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play，所有排班与统计都只在本机完成。
 
-![班刻月历](docs/screenshots/calendar.png)
+![班刻在 OnePlus PYB110 上的实际界面](docs/screenshots/device_calendar.png)
 
-> 界面截图由同一套 Flutter 界面渲染；为展示完整布局，预览中使用桌面壳和静态演示日期，提醒权限区域用模拟的 Android 状态。正式 Android 包使用真实的系统通知、精确闹钟和本地存储。
+> 上图是 **OnePlus PYB110 / Android 17（SDK 37）真机**运行调试构建的实际截图：调试时在手机上实际应用了「上二休二」（自 2026-12-20 起），倒计时、单日改班和本机提醒计划均在真机上读取验证。下文另外提供同一套 Flutter 界面的桌面渲染预览；桌面预览使用静态演示日期，提醒权限区域用模拟的 Android 状态。
 
 ## 已实现的 MVP
 
@@ -28,7 +28,7 @@
 - **提醒可重排**：Android 原生 Kotlin 用 `AlarmManager` 提前提醒；只常驻一个最近闹钟，响铃后自动排下一个；重启、改时间、改时区、重装更新后从持久计划恢复。
 - **两种构建**：`debug` 便于 `flutter run` / logcat 调试；`release` 体积更小、无 INTERNET 权限，适合日常离线使用。两者本机均用 Android Debug 证书签名，可覆盖升级；应用数据保留。
 
-## 界面预览
+## 桌面渲染预览
 
 | 快速排班 | 首次引导 |
 | --- | --- |
@@ -44,6 +44,20 @@
 
 原创品牌图形是一个「开口的时钟环 + 一点轨道圆」：底色用暖陶橙，纸色背景、深松绿主色与朱砂橙强调色共同构成「班刻」的视觉语言。图标与启动图均由 [生成脚本](tool/generate_brand_assets.py) 从几何图元绘制，没有使用 Supershift 或任何第三方图标包素材。
 
+## 真机验证记录
+
+**设备**：OnePlus PYB110，Android 17 / SDK 37，arm64-v8a；包名 `com.banlv.kcalendar`，安装版本 `1.0.0`（调试构建），`primaryCpuAbi=arm64-v8a`。
+
+| 真机快速排班 | 真机提醒状态 |
+| --- | --- |
+| ![真机快速排班](docs/screenshots/device_quick.png) | ![真机提醒状态](docs/screenshots/device_settings.png) |
+
+- **安装与启动**：通过无线 ADB 安装返回 `Success`（约 42 秒）；启动后进程存活、`topResumedActivity` 为 `com.banlv.kcalendar/.MainActivity`，logcat 无 `FATAL EXCEPTION`／`AndroidRuntime` 崩溃。
+- **模板铺班**：在手机上打开《上二休二》铺班面板并确认；界面从空白引导切换为彩色月历，12/20 白、12/21 夜、12/22—23 休、12/24 白，以此循环。顶部倒计时按秒变化，20:37 时正确显示「今日已下班 · 距下一班 · 明天夜班」。
+- **快速排班**：真机点月历笔刷进入快速排班，选「休息」笔刷后点 12/13，色块与选中卡片立即变为休息；之后退出笔刷，点该日打开面板并选择「恢复为不排班」，设备端持久化的 `overrides` 回到 `{}`，没有留下测试数据。
+- **原生提醒落盘**：调试用 `run-as` 读取应用私有 `shared_prefs/banlv_native_reminders.xml`，实际生成 **200 条**未来提醒（从 2026-12-21 19:30 的夜班提醒开始）；`dumpsys alarm` 中存在 `com.banlv.kcalendar` 的 `RTC_WAKEUP` 闹钟条目，目标时间换算为 2026-12-21 19:30 +08:00；设置页真机显示「已安排 200 次未来提醒 / 下一次 12月21日 19:30」。
+- **权限待用户在手机上确认**：真机检查时 `POST_NOTIFICATIONS` 尚未授权，精确闹钟特殊访问也未开启，所以设置页正确显示「去开启／去允许」，系统闹钟当前是允许休眠的非精确回退。未修改系统权限，也没有把设备时间跳到 19:30 去等待通知弹出；因此「到点可见通知」的最后一环需用户在手机上授权后实测，不应把本记录理解为已观察到通知弹出。
+
 ## 安装到 OnePlus PYB110（无线 ADB）
 
 已提供 [无线安装脚本](tool/install_wireless.ps1)。它每次现场读取 `adb mdns services`，从 `_adb-tls-connect._tcp` 中发现**本次**动态端口，不会写死旧端口；连接后校验设备状态、覆盖安装并启动。
@@ -57,7 +71,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\install_wireless.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\install_wireless.ps1 -ApkPath .\dist\banlv-1.0.0-arm64-release.apk
 ```
 
-如果当前没有 mDNS 服务，脚本会退出并提示，不会猜测或扫描端口。此时请在手机上重新打开无线调试（或先在同一无线调试页完成这台电脑的配对），再运行脚本。
+如果当前没有 mDNS 服务，脚本会退出并提示，不会猜测或扫描端口。此时请在手机上重新打开无线调试（或先在同一无线调试页完成这台电脑的配对），再运行脚本。若路由器屏蔽了 mDNS，但手机无线调试页仍显示“IP 地址和端口”，可把**本次**显示的 5 位端口通过 `-Port 40123` 这样的参数传入；端口每次开启都可能变化，请不要沿用旧值。
 
 Deliverable APK（构建后复制到 `dist/`）：
 

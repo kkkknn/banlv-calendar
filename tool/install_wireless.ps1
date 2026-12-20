@@ -1,5 +1,6 @@
 ﻿param(
     [string]$PhoneIp = '192.168.1.63',
+    [int]$Port = 0,
     [string]$ApkPath = '',
     [string]$AdbPath = 'E:\Code\AndroidLibrary\platform-tools\adb.exe',
     [switch]$NoLaunch
@@ -36,23 +37,29 @@ $matches = @($services | Where-Object {
         $_ -match '_adb-tls-connect\._tcp' -and $_ -match $escapedIp
     })
 
-if ($matches.Count -eq 0) {
-    Write-Host '✗ 当前没有发现该手机的无线调试服务。' -ForegroundColor Yellow
-    Write-Host '请在手机上：保持与电脑同一 Wi-Fi → 开发者选项 → 打开「无线调试」→ 保持解锁并停留在无线调试页面。'
-    Write-Host '无需手动告诉脚本端口；再次运行本脚本会自动发现本次动态端口。'
-    & $AdbPath devices -l
-    exit 2
-}
+if ($Port -gt 0) {
+    # 兜底：部分路由器会屏蔽组播，这时可以传入手机无线调试页面本次显示的端口。
+    $serial = "${PhoneIp}:${Port}"
+    Write-Host "› 使用本次提供的端口：$serial"
+} else {
+    if ($matches.Count -eq 0) {
+        Write-Host '✗ 当前没有发现该手机的无线调试服务。' -ForegroundColor Yellow
+        Write-Host '请在手机上：保持与电脑同一 Wi-Fi → 开发者选项 → 打开「无线调试」→ 保持解锁并停留在无线调试页面。'
+        Write-Host '如果路由器屏蔽了 mDNS，可查看无线调试页面上的端口，并使用 -Port <5位端口号> 传入本次端口。'
+        & $AdbPath devices -l
+        exit 2
+    }
 
-# adb mdns 的输出形如：adb-xxxx _adb-tls-connect._tcp 192.168.1.63:41501
-$service = $matches[-1]
-$portMatch = [regex]::Match($service, "${escapedIp}:(\d+)")
-if (-not $portMatch.Success) { $portMatch = [regex]::Match($service, ':(\d+)\s*$') }
-if (-not $portMatch.Success) {
-    throw "已发现服务但无法解析端口：$service"
+    # adb mdns 的输出形如：adb-xxxx _adb-tls-connect._tcp 192.168.1.63:41501
+    $service = $matches[-1]
+    $portMatch = [regex]::Match($service, "${escapedIp}:(\d+)")
+    if (-not $portMatch.Success) { $portMatch = [regex]::Match($service, ':(\d+)\s*$') }
+    if (-not $portMatch.Success) {
+        throw "已发现服务但无法解析端口：$service"
+    }
+    $serial = "${PhoneIp}:$($portMatch.Groups[1].Value)"
+    Write-Host "› 通过 mDNS 发现本次端口：$serial"
 }
-$serial = "${PhoneIp}:$($portMatch.Groups[1].Value)"
-Write-Host "› 发现本次端口：$serial"
 
 $connectOutput = @(& $AdbPath connect $serial 2>&1)
 $connectOutput | ForEach-Object { Write-Host "  $_" }
@@ -79,12 +86,12 @@ if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'Success') {
     throw '安装失败，请查看上方 adb 输出。'
 }
 
-$version = @(& $AdbPath -s $serial shell dumpsys package $package | Select-String -Pattern 'versionName=' | Select-Object -First 1)
-if ($version) { Write-Host "  $($version.ToString().Trim())" }
+$version = & $AdbPath -s $serial shell dumpsys package $package | Select-String -Pattern 'versionName=' | Select-Object -First 1
+if ($version) { Write-Host "  $($version.Line.Trim())" }
 
 if (-not $NoLaunch) {
     Write-Host '› 启动班刻…'
     & $AdbPath -s $serial shell am start -W -n $activity | Out-Null
 }
 Write-Host "✓ 已安装并启动（$serial）。" -ForegroundColor Green
-Write-Host "  后续调试：& '$AdbPath' -s $serial logcat --pid=`$pid"
+Write-Host "  查看日志：& '$AdbPath' -s $serial logcat -v brief"

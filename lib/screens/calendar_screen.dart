@@ -421,57 +421,66 @@ class _QuickPaintBar extends StatelessWidget {
               children: <Widget>[
                 ...data.shifts.map((ShiftType shift) {
                   final bool selected = brushId == shift.id;
+                  void select() => onBrushSelected(shift.id);
                   return Padding(
                     padding: const EdgeInsets.only(right: 7),
-                    child: Material(
-                      color:
-                          selected
-                              ? shiftSoftBackground(shift.colorValue)
-                              : AppColors.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
+                    child: Semantics(
+                      button: true,
+                      selected: selected,
+                      label: shift.name,
+                      onTap: select,
+                      child: ExcludeSemantics(
+                        child: Material(
                           color:
                               selected
-                                  ? Color(shift.colorValue)
-                                  : AppColors.divider,
-                          width: selected ? 1.8 : 1,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: ValueKey<String>('quick-brush-${shift.id}'),
-                        onTap: () => onBrushSelected(shift.id),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 6,
+                                  ? shiftSoftBackground(shift.colorValue)
+                                  : AppColors.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color:
+                                  selected
+                                      ? Color(shift.colorValue)
+                                      : AppColors.divider,
+                              width: selected ? 1.8 : 1,
+                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              ShiftGlyph(
-                                shift: shift,
-                                size: 28,
-                                radius: 9,
-                                fontSize: 12,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: ValueKey<String>('quick-brush-${shift.id}'),
+                            onTap: select,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 6,
                               ),
-                              const SizedBox(width: 6),
-                              Text(
-                                shift.name,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  fontSize: 12.5,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  ShiftGlyph(
+                                    shift: shift,
+                                    size: 28,
+                                    radius: 9,
+                                    fontSize: 12,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    shift.name,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  if (selected) ...<Widget>[
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: Color(shift.colorValue),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (selected) ...<Widget>[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.check_rounded,
-                                  size: 14,
-                                  color: Color(shift.colorValue),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -532,40 +541,51 @@ class _QuickToolChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 7),
-      child: Material(
-        color:
-            selected
-                ? AppColors.sage
-                : AppColors.paperDeep.withValues(alpha: 0.42),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: selected ? AppColors.forest : Colors.transparent,
-            width: 1.5,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  icon,
-                  size: 17,
-                  color: selected ? AppColors.forest : AppColors.inkSoft,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Material(
+            color:
+                selected
+                    ? AppColors.sage
+                    : AppColors.paperDeep.withValues(alpha: 0.42),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: selected ? AppColors.forest : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 12.5,
-                    color: selected ? AppColors.forest : AppColors.inkSoft,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      icon,
+                      size: 17,
+                      color: selected ? AppColors.forest : AppColors.inkSoft,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontSize: 12.5,
+                        color: selected ? AppColors.forest : AppColors.inkSoft,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1140,22 +1160,32 @@ class _QuickModeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: active ? '完成快速排班' : '快速排班',
-      child: Material(
-        key: const ValueKey<String>('quick-mode-toggle'),
-        color: active ? AppColors.terra : AppColors.surface,
-        shape: const CircleBorder(side: BorderSide(color: Color(0x11000000))),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Icon(
-              active ? Icons.check_rounded : Icons.brush_rounded,
-              size: 20,
-              color: active ? AppColors.white : AppColors.forest,
+    final String label = active ? '完成快速排班' : '快速排班';
+    return Semantics(
+      button: true,
+      label: label,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Tooltip(
+          message: label,
+          child: Material(
+            key: const ValueKey<String>('quick-mode-toggle'),
+            color: active ? AppColors.terra : AppColors.surface,
+            shape: const CircleBorder(
+              side: BorderSide(color: Color(0x11000000)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox(
+                width: 38,
+                height: 38,
+                child: Icon(
+                  active ? Icons.check_rounded : Icons.brush_rounded,
+                  size: 20,
+                  color: active ? AppColors.white : AppColors.forest,
+                ),
+              ),
             ),
           ),
         ),
@@ -1177,16 +1207,23 @@ class _RoundArrowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      shape: const CircleBorder(side: BorderSide(color: Color(0x11000000))),
-      clipBehavior: Clip.antiAlias,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onTap,
-        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-        padding: EdgeInsets.zero,
-        icon: Icon(icon, size: 23),
+    return Semantics(
+      button: true,
+      label: tooltip,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Material(
+          color: AppColors.surface,
+          shape: const CircleBorder(side: BorderSide(color: Color(0x11000000))),
+          clipBehavior: Clip.antiAlias,
+          child: IconButton(
+            tooltip: tooltip,
+            onPressed: onTap,
+            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+            padding: EdgeInsets.zero,
+            icon: Icon(icon, size: 23),
+          ),
+        ),
       ),
     );
   }
@@ -1435,6 +1472,7 @@ class _DayTile extends StatelessWidget {
     tile = Semantics(
       button: true,
       selected: isSelected,
+      excludeSemantics: true,
       label:
           '${date.month}月${date.day}日 ${shift?.name ?? (inMonth ? '未排班' : '')}${isToday ? ' 今天' : ''}',
       child: tile,
