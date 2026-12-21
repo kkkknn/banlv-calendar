@@ -1,6 +1,8 @@
 import 'package:banlv_calendar/app.dart';
+import 'package:banlv_calendar/domain/chinese_almanac.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:banlv_calendar/state/app_controller.dart';
+import 'package:banlv_calendar/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,7 +97,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('day-2026-12-20')),
-        matching: find.text('白'),
+        matching: find.text('白 12h'),
       ),
       findsOneWidget,
     );
@@ -347,7 +349,144 @@ void main() {
     await back.up();
     await pumpFrames(tester, 10);
     expect(pages.page!.round(), startPage + 1);
-    expect(find.textContaining('1月20日'), findsOneWidget);
+    expect(find.textContaining('1月20日'), findsWidgets);
+  });
+
+  testWidgets('班次只占袖珍色块：日期格统一纸色，并显示农历、节假日和黄历', (WidgetTester tester) async {
+    final AppController controller = await pumpApp(tester, applyTemplate: true);
+    BoxDecoration surfaceOf(String key) =>
+        tester
+                .widget<AnimatedContainer>(find.byKey(ValueKey<String>(key)))
+                .decoration!
+            as BoxDecoration;
+
+    // Day 21 has a working shift, day 24 is rest, day 15 is unscheduled.
+    final BoxDecoration working = surfaceOf('day-bg-2026-12-21');
+    final BoxDecoration resting = surfaceOf('day-bg-2026-12-24');
+    final BoxDecoration unscheduled = surfaceOf('day-bg-2026-12-15');
+    expect(working.color, AppColors.surface.withValues(alpha: 0.76));
+    expect(resting.color, working.color);
+    expect(unscheduled.color, working.color);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey<String>('day-bg-2026-12-21')))
+          .height,
+      68,
+    );
+
+    final Finder chipFinder = find.byKey(
+      const ValueKey<String>('shift-chip-2026-12-21'),
+    );
+    final Container chip = tester.widget<Container>(chipFinder);
+    final BoxDecoration chipDecoration = chip.decoration! as BoxDecoration;
+    expect(
+      chipDecoration.color,
+      Color(controller.data.shiftById('day')!.colorValue),
+    );
+    expect(tester.getSize(chipFinder).height, lessThan(24));
+    expect(
+      find.descendant(of: chipFinder, matching: find.text('白 12h')),
+      findsOneWidget,
+    );
+    // Dec 21 2026 is 冬月十三; rest uses its own compact chip too.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('day-2026-12-21')),
+        matching: find.text('十三'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('shift-chip-2026-12-24')),
+        matching: find.text('休'),
+      ),
+      findsOneWidget,
+    );
+
+    // The bottom almanac follows the selected day and exposes Yi/Ji details.
+    final ChineseDayInfo todayInfo = ChineseAlmanac.forDate(fixedNow());
+    expect(
+      find.byKey(const ValueKey<String>('day-almanac-card')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('almanac-lunar-date')),
+          )
+          .data,
+      '冬月十二',
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('almanac-yi')))
+          .data,
+      todayInfo.yi.join(' · '),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('almanac-ji')))
+          .data,
+      todayInfo.ji.join(' · '),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('almanac-ganzhi')))
+          .data,
+      '${todayInfo.yearGanZhi}年 · ${todayInfo.monthGanZhi}月 · ${todayInfo.dayGanZhi}日',
+    );
+    expect(tester.takeException(), isNull);
+
+    // January 2027: statutory New Year holiday labels and rest badges appear
+    // inside neutral cells; the selected day and almanac both follow the swipe.
+    await tester.tap(find.byTooltip('下个月'));
+    await pumpFrames(tester, 5);
+    expect(find.text('2027年 1月'), findsOneWidget);
+    final Finder newYear = find.byKey(const ValueKey<String>('day-2027-01-01'));
+    expect(
+      find.descendant(of: newYear, matching: find.text('元旦')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: newYear, matching: find.text('休')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('day-status-2027-01-01')),
+      findsOneWidget,
+    );
+    expect(
+      surfaceOf('day-bg-2027-01-01').color,
+      AppColors.surface.withValues(alpha: 0.76),
+    );
+    final ChineseDayInfo jan20 = ChineseAlmanac.forDate(DateTime(2027, 1, 20));
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('almanac-lunar-date')),
+          )
+          .data,
+      jan20.lunarMonthDay,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('360×800 窄屏下农历、节假日徽标、袖珍色块与黄历不溢出', (WidgetTester tester) async {
+    await pumpApp(tester, applyTemplate: true, size: const Size(360, 800));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('下个月'));
+    await pumpFrames(tester, 5);
+    expect(
+      find.byKey(const ValueKey<String>('day-status-2027-01-01')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull, reason: '窄屏节假日日期格不应溢出');
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('day-almanac-card')),
+    );
+    await pumpFrames(tester, 3);
+    expect(tester.takeException(), isNull, reason: '窄屏黄历卡片不应溢出');
   });
 
   testWidgets('统计页展示工时、夜班与加班，设置只保留通知提醒', (WidgetTester tester) async {
