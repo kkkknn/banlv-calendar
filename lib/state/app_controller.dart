@@ -13,7 +13,7 @@ class AppController extends ChangeNotifier {
     ReminderGateway? reminders,
     DateTime Function()? clock,
   }) : _store = store ?? LocalStore(),
-       _reminders = reminders ?? MethodChannelReminderGateway(),
+       _reminders = reminders ?? createPlatformReminderGateway(),
        _clock = clock ?? DateTime.now;
 
   final LocalStore _store;
@@ -76,11 +76,6 @@ class AppController extends ChangeNotifier {
     final granted = await _reminders.requestNotificationPermission();
     await refreshReminderStatus();
     return granted;
-  }
-
-  Future<void> openExactAlarmSettings() async {
-    await _reminders.openExactAlarmSettings();
-    await refreshReminderStatus();
   }
 
   Future<void> openNotificationSettings() async {
@@ -162,5 +157,12 @@ class AppController extends ChangeNotifier {
   Future<void> resetAll() async {
     await _store.clear();
     await _commit(AppData.defaults());
+  }
+
+  @override
+  void dispose() {
+    final ReminderGateway reminders = _reminders;
+    if (reminders is WebReminderGateway) reminders.dispose();
+    super.dispose();
   }
 }

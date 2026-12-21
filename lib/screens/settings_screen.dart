@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../data/reminder_gateway.dart';
@@ -249,7 +250,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 21),
           Row(
             children: <Widget>[
-              const Expanded(child: _GroupTitle('到岗提醒')),
+              const Expanded(child: _GroupTitle('到岗通知')),
               if (!status.supported)
                 Text(
                   '仅 Android 支持',
@@ -278,8 +279,10 @@ class SettingsScreen extends StatelessWidget {
                       !status.supported
                           ? '当前平台不启用本机通知'
                           : status.notificationsEnabled
-                          ? '已允许班刻发送到岗通知'
-                          : '点击开启，不错过即将开始的班次',
+                          ? (kIsWeb ? '浏览器已允许班刻发送到岗通知' : '已允许班刻发送到岗通知')
+                          : (kIsWeb
+                              ? '点击授权浏览器通知，不错过即将开始的班次'
+                              : '点击开启，不错过即将开始的班次'),
                   trailing: _StatusPill(
                     enabled: status.notificationsEnabled,
                     enabledText: '已开启',
@@ -290,42 +293,12 @@ class SettingsScreen extends StatelessWidget {
                           ? null
                           : () async {
                             if (status.notificationsEnabled) {
-                              await controller.openNotificationSettings();
+                              if (!kIsWeb) {
+                                await controller.openNotificationSettings();
+                              }
                             } else {
                               await controller.requestNotificationPermission();
                             }
-                          },
-                ),
-                const _RowDivider(),
-                _SettingRow(
-                  key: const ValueKey<String>('exact-alarm-row'),
-                  icon: Icons.alarm_on_rounded,
-                  tint:
-                      status.exactAlarmAllowed
-                          ? AppColors.sage
-                          : AppColors.amber.withValues(alpha: 0.25),
-                  accent:
-                      status.exactAlarmAllowed
-                          ? AppColors.forest
-                          : const Color(0xFF815B14),
-                  title: '准时送达',
-                  subtitle:
-                      !status.supported
-                          ? '需要 Android 本机提醒支持'
-                          : status.exactAlarmAllowed
-                          ? '系统允许在设定时刻发送提醒'
-                          : '允许精确闹钟，避免省电策略让提醒延后',
-                  trailing: _StatusPill(
-                    enabled: status.exactAlarmAllowed,
-                    enabledText: '已允许',
-                    disabledText: status.supported ? '去允许' : '不可用',
-                    warning: true,
-                  ),
-                  onTap:
-                      !status.supported
-                          ? null
-                          : () async {
-                            await controller.openExactAlarmSettings();
                           },
                 ),
                 const _RowDivider(),
@@ -339,13 +312,19 @@ class SettingsScreen extends StatelessWidget {
                         height: 36,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: AppColors.paperDeep.withValues(alpha: 0.56),
+                          color:
+                              status.plannedCount > 0
+                                  ? AppColors.sage
+                                  : AppColors.paperDeep.withValues(alpha: 0.56),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
-                          Icons.schedule_send_outlined,
+                        child: Icon(
+                          Icons.notifications_none_rounded,
                           size: 19,
-                          color: AppColors.inkSoft,
+                          color:
+                              status.plannedCount > 0
+                                  ? AppColors.forest
+                                  : AppColors.inkSoft,
                         ),
                       ),
                       const SizedBox(width: 11),
@@ -355,17 +334,19 @@ class SettingsScreen extends StatelessWidget {
                           children: <Widget>[
                             Text(
                               status.plannedCount > 0
-                                  ? '已安排 ${status.plannedCount} 次未来提醒'
-                                  : '暂无待发送的未来提醒',
+                                  ? '已安排 ${status.plannedCount} 次未来通知'
+                                  : '暂无待发送的到岗通知',
                               style: theme.textTheme.titleSmall,
                             ),
                             const SizedBox(height: 3),
                             Text(
                               status.nextTriggerAt != null
-                                  ? '下一次：${_formatNextReminder(status.nextTriggerAt)} · 提醒时间可在班次类型里单独设置'
+                                  ? (kIsWeb
+                                      ? '下一次：${_formatNextReminder(status.nextTriggerAt)} · ${status.notificationsEnabled ? '页面打开时由浏览器送达；提前量可在班次类型里调整' : '开启通知权限后送达；提前量可在班次类型里调整'}'
+                                      : '下一次：${_formatNextReminder(status.nextTriggerAt)} · 提前量可在班次类型里调整${status.notificationsEnabled ? '' : '；开启通知权限后送达'}')
                                   : status.supported
-                                  ? '给班次设置提前提醒并启用轮班后，会自动在这里排好。'
-                                  : '系统通知会在班次开始前，按你为每种班次设置的提前量送达。',
+                                  ? '给班次设置到岗通知并启用轮班后，会自动在这里排好。'
+                                  : '当前平台暂时不能发送系统通知，排班与倒计时仍可正常使用。',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 fontSize: 11.3,
                                 height: 1.5,
@@ -377,7 +358,7 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (status.supported && !status.notificationsEnabled)
+                if (status.supported && !status.notificationsEnabled && !kIsWeb)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(11, 0, 11, 8),
                     child: Row(
@@ -432,12 +413,12 @@ class SettingsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            '所有数据只在这一台手机',
+                            '所有数据只留在当前设备',
                             style: theme.textTheme.titleMedium,
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '没有账号，没有订阅，没有广告，也不需要 Google Play。排班记录保存在应用私有空间，提醒全部在本机计算与发送。',
+                            '没有账号，没有订阅，没有广告，也不需要 Google Play。排班记录只保存在当前浏览器或应用的本地空间，提醒在本机计算与发送。',
                             style: theme.textTheme.bodySmall?.copyWith(
                               height: 1.58,
                               fontSize: 12,
@@ -610,26 +591,16 @@ class _StatusPill extends StatelessWidget {
     required this.enabled,
     required this.enabledText,
     required this.disabledText,
-    this.warning = false,
   });
 
   final bool enabled;
   final String enabledText;
   final String disabledText;
-  final bool warning;
 
   @override
   Widget build(BuildContext context) {
-    final Color bg =
-        enabled
-            ? AppColors.sage
-            : (warning
-                ? AppColors.amber.withValues(alpha: 0.24)
-                : AppColors.terraSoft);
-    final Color fg =
-        enabled
-            ? AppColors.forest
-            : (warning ? const Color(0xFF7A5714) : AppColors.danger);
+    final Color bg = enabled ? AppColors.sage : AppColors.terraSoft;
+    final Color fg = enabled ? AppColors.forest : AppColors.danger;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(

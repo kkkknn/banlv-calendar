@@ -118,7 +118,7 @@ void main() {
     );
   });
 
-  test('通知授权、精确闹钟授权后状态会刷新', () async {
+  test('只需通知授权，授权后状态会刷新', () async {
     final FakeReminderGateway reminders = FakeReminderGateway();
     final AppController controller = AppController(
       clock: fixedNow,
@@ -127,16 +127,11 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize();
     expect(controller.reminderStatus.notificationsEnabled, isFalse);
-    expect(controller.reminderStatus.exactAlarmAllowed, isFalse);
+    expect(controller.reminderStatus.supported, isTrue);
     final bool granted = await controller.requestNotificationPermission();
     expect(granted, isTrue);
     expect(reminders.requestCalls, 1);
     expect(controller.reminderStatus.notificationsEnabled, isTrue);
-    await controller.openExactAlarmSettings();
-    expect(reminders.exactSettingsCalls, 1);
-    // Real Android refreshes this when the app resumes; simulate that refresh.
-    await controller.refreshReminderStatus();
-    expect(controller.reminderStatus.exactAlarmAllowed, isTrue);
     await controller.openNotificationSettings();
     expect(reminders.notificationSettingsCalls, 1);
   });

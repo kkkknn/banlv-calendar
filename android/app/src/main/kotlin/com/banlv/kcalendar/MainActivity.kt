@@ -52,22 +52,9 @@ class MainActivity : FlutterActivity() {
                         result.success(ReminderScheduler.notificationsEnabled(this))
                     }
                 }
-                "openExactAlarmSettings" -> result.success(openExactAlarmSettings())
                 "openNotificationSettings" -> result.success(openNotificationSettings())
                 else -> result.notImplemented()
             }
-        }
-    }
-
-    private fun openExactAlarmSettings(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        val packageUri = Uri.parse("package:$packageName")
-        val direct = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)
-        return try {
-            startActivity(direct)
-            true
-        } catch (_: ActivityNotFoundException) {
-            openAppDetails()
         }
     }
 

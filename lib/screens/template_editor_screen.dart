@@ -5,6 +5,7 @@ import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/editor_kit.dart';
 import '../widgets/shift_picker_sheet.dart';
 
 class TemplateEditorScreen extends StatefulWidget {
@@ -133,6 +134,11 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     );
     final bool active = controller.data.activeTemplateId == widget.existing?.id;
 
+    final String typedName = _nameController.text.trim();
+    final String previewName = typedName.isEmpty ? '我的轮班节奏' : typedName;
+    final String previewSubtitle =
+        '${_sequence.length} 天循环 · $workingDays 个工作日 · ${formatHours(cycleMinutes)}';
+
     return Scaffold(
       appBar: AppBar(
         leadingWidth: 68,
@@ -146,45 +152,267 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         ),
         actions: const <Widget>[SizedBox(width: 16)],
       ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                _isNew ? '把每天的班次排成一个循环，剩下的交给日历。' : '调整循环节奏，保存后会自动同步到当前班表。',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppColors.inkSoft,
-                ),
-              ),
-              if (active) ...<Widget>[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 10,
+      body: EditorBackdrop(
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 26),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                EditorHeroCard(
+                  eyebrow: '轮班节奏预览',
+                  tag: active ? '正在使用' : (_isNew ? '新模板' : '自定义'),
+                  title: previewName,
+                  titleKey: const ValueKey<String>('template-preview-name'),
+                  subtitle: previewSubtitle,
+                  leading: Container(
+                    width: 68,
+                    height: 68,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1D9A8),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.28),
+                      ),
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: Color(0x3320302A),
+                          blurRadius: 14,
+                          offset: Offset(0, 7),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.event_repeat_rounded,
+                      size: 32,
+                      color: Color(0xFF6A4B16),
+                    ),
                   ),
+                ),
+                if (active) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.sage,
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: AppColors.forest.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.sync_rounded,
+                            size: 17,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '这是正在使用的模板，保存后会立即重排班表（单日调整保留）。',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.forest,
+                              height: 1.45,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                EditorPanel(
+                  icon: Icons.edit_note_rounded,
+                  title: '给循环起个名字',
+                  caption: '名字只属于你，之后随时可以修改。',
+                  child: TextField(
+                    key: const ValueKey<String>('template-name-field'),
+                    controller: _nameController,
+                    maxLength: 20,
+                    textInputAction: TextInputAction.done,
+                    decoration: editorInputDecoration(
+                      hintText: '例如：做四休二、我的早班节奏',
+                      prefixIcon: Icons.drive_file_rename_outline_rounded,
+                    ),
+                    onChanged: (_) {
+                      setState(() {
+                        _error = null;
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                EditorPanel(
+                  icon: Icons.loop_rounded,
+                  title: '排一个循环节奏',
+                  caption: '一个周期结束后，从第 1 天重新开始。点某天可以替换班次。',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (_sequence.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: Text(
+                              '还没有班次，点击下方“添加一天”。',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                        )
+                      else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 13,
+                          children: _sequence
+                              .asMap()
+                              .entries
+                              .map((MapEntry<int, String> entry) {
+                                final ShiftType? shift = lookup[entry.value];
+                                if (shift == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return _CycleDayCell(
+                                  index: entry.key,
+                                  shift: shift,
+                                  onTap:
+                                      () =>
+                                          _chooseShift(replaceIndex: entry.key),
+                                  onRemove:
+                                      _sequence.length <= 1
+                                          ? null
+                                          : () => setState(
+                                            () => _sequence.removeAt(entry.key),
+                                          ),
+                                );
+                              })
+                              .toList(growable: false),
+                        ),
+                      const SizedBox(height: 16),
+                      const Divider(),
+                      const SizedBox(height: 13),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey<String>('add-cycle-day'),
+                              onPressed: () => _chooseShift(),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                backgroundColor: const Color(0xFFF8F2E8),
+                                side: const BorderSide(
+                                  color: Color(0xFFE3D7C5),
+                                ),
+                              ),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('添加一天'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: <Widget>[
+                              Text(
+                                '${_sequence.length} 天循环',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$workingDays 个工作日 · ${formatHours(cycleMinutes)}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (_error != null) ...<Widget>[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.terraSoft,
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: AppColors.danger.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 17,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w600,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 15),
+                Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.sage,
-                    borderRadius: BorderRadius.circular(15),
+                    color: AppColors.surface.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE8DDCD)),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const Icon(
-                        Icons.sync_rounded,
-                        size: 17,
-                        color: AppColors.forest,
+                      Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.amber.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(
+                          Icons.lightbulb_outline_rounded,
+                          size: 18,
+                          color: Color(0xFF815B14),
+                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '这是正在使用的模板，保存后会立即重排班表（单日调整保留）。',
+                          '需要新的班次类型？到「设置 → 班次类型」里添加名称、颜色、起止时间和到岗通知，再回来编排这套模板。',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.forest,
-                            height: 1.45,
-                            fontWeight: FontWeight.w600,
+                            height: 1.55,
                           ),
                         ),
                       ),
@@ -192,184 +420,18 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 18),
-              TextField(
-                key: const ValueKey<String>('template-name-field'),
-                controller: _nameController,
-                maxLength: 20,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: '模板名称',
-                  hintText: '例如：做四休二、我的早班节奏',
-                  counterText: '',
-                  prefixIcon: Icon(
-                    Icons.drive_file_rename_outline_rounded,
-                    size: 20,
-                  ),
-                ),
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-              ),
-              const SizedBox(height: 23),
-              SectionHeading(
-                title: '循环节奏',
-                caption: '一个周期结束后，从第 1 天重新开始。点某天可以替换班次。',
-              ),
-              const SizedBox(height: 12),
-              AppCard(
-                padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (_sequence.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
-                        child: Center(
-                          child: Text(
-                            '还没有班次，点击下方“添加一天”。',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      )
-                    else
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 13,
-                        children: _sequence
-                            .asMap()
-                            .entries
-                            .map((MapEntry<int, String> entry) {
-                              final ShiftType? shift = lookup[entry.value];
-                              if (shift == null) return const SizedBox.shrink();
-                              return _CycleDayCell(
-                                index: entry.key,
-                                shift: shift,
-                                onTap:
-                                    () => _chooseShift(replaceIndex: entry.key),
-                                onRemove:
-                                    _sequence.length <= 1
-                                        ? null
-                                        : () => setState(
-                                          () => _sequence.removeAt(entry.key),
-                                        ),
-                              );
-                            })
-                            .toList(growable: false),
-                      ),
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 13),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const ValueKey<String>('add-cycle-day'),
-                            onPressed: () => _chooseShift(),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 46),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                            ),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('添加一天'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: <Widget>[
-                            Text(
-                              '${_sequence.length} 天循环',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: AppColors.forest,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '$workingDays 个工作日 · ${formatHours(cycleMinutes)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: 13),
-                Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      size: 17,
-                      color: AppColors.danger,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppColors.danger,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: AppColors.surface.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(19),
-                  border: Border.all(color: AppColors.divider),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Icon(
-                      Icons.lightbulb_outline_rounded,
-                      size: 19,
-                      color: AppColors.amber,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '需要新的班次类型？到「设置 → 班次类型」里添加名称、颜色、起止时间和提醒，再回来编辑这套模板。',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          height: 1.55,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          decoration: const BoxDecoration(
-            color: AppColors.paper,
-            border: Border(top: BorderSide(color: AppColors.divider)),
-          ),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey<String>('save-template'),
-              onPressed: _saving ? null : _save,
-              icon: const Icon(Icons.check_rounded, size: 20),
-              label: Text(_saving ? '正在保存…' : '保存模板'),
-            ),
+      bottomNavigationBar: EditorSaveBar(
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            key: const ValueKey<String>('save-template'),
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.check_rounded, size: 20),
+            label: Text(_saving ? '正在保存…' : '保存模板'),
           ),
         ),
       ),

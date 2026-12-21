@@ -34,7 +34,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       final AppController controller = AppScope.of(context, listen: false);
-      // Notification access or exact-alarm access may have just changed in system settings.
+      // Notification access may have changed while the app was in the background.
       controller.syncReminders();
     }
   }

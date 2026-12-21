@@ -33,9 +33,10 @@ data class ReminderEvent(
 }
 
 /**
- * Local-only alarm scheduler. The complete future plan lives in private
- * SharedPreferences. Only the earliest alarm is armed with AlarmManager; when
- * it fires, the receiver arms the next one. Boot/time-zone broadcasts re-arm it.
+ * Local-only notification reminder scheduler. The complete future plan lives
+ * in private SharedPreferences. AlarmManager is used only as an inexact system
+ * delivery slot for posting a notification; the app never requests exact-alarm
+ * access or shows a ringing alarm. Boot/time-zone broadcasts re-arm the next slot.
  */
 object ReminderScheduler {
     private const val PREFS_NAME = "banlv_native_reminders"
@@ -139,8 +140,10 @@ object ReminderScheduler {
             .minByOrNull { it.triggerAtMillis() }
 
     /**
-     * Arms the next event (if any). Returns its epoch milliseconds for status.
-     * Falls back to an inexact wake-up when exact-alarm access is unavailable.
+     * Arms the next notification reminder slot (if any). Returns its epoch
+     * milliseconds for status. Delivery is intentionally inexact and may be
+     * adjusted by the system's battery-saving policy; no special alarm access
+     * is needed.
      */
     fun armNext(context: Context): Long? {
         val appContext = context.applicationContext
@@ -151,28 +154,13 @@ object ReminderScheduler {
         val next = nextUpcoming(loadEvents(appContext), now + 500) ?: return null
         val triggerAt = next.triggerAtMillis()
         val operation = pendingIntent(appContext, next) ?: return null
-        val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
-        try {
-            if (exactAllowed) {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
-            } else {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
-            }
-        } catch (_: SecurityException) {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
-        }
+        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
         return triggerAt
     }
 
     fun notificationsEnabled(context: Context): Boolean {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return manager.areNotificationsEnabled()
-    }
-
-    fun exactAlarmAllowed(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        return manager.canScheduleExactAlarms()
     }
 
     fun status(context: Context): Map<String, Any?> {
@@ -182,7 +170,6 @@ object ReminderScheduler {
         return mapOf(
             "supported" to true,
             "notificationsEnabled" to notificationsEnabled(context),
-            "exactAlarmAllowed" to exactAlarmAllowed(context),
             "plannedCount" to future.size,
             "nextTriggerAtMs" to nextUpcoming(events, now)?.triggerAtMillis(),
         )
@@ -260,7 +247,6 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_LOCALE_CHANGED,
-            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
             -> ReminderScheduler.armNext(context)
         }
     }

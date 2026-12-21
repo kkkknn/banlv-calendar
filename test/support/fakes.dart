@@ -5,15 +5,12 @@ class FakeReminderGateway implements ReminderGateway {
   FakeReminderGateway({
     this.supported = true,
     this.notificationsEnabled = false,
-    this.exactAlarmAllowed = false,
   });
 
   bool supported;
   bool notificationsEnabled;
-  bool exactAlarmAllowed;
   int syncCalls = 0;
   int requestCalls = 0;
-  int exactSettingsCalls = 0;
   int notificationSettingsCalls = 0;
   List<Map<String, dynamic>> lastPlan = <Map<String, dynamic>>[];
 
@@ -35,7 +32,6 @@ class FakeReminderGateway implements ReminderGateway {
     return ReminderStatus(
       supported: supported,
       notificationsEnabled: notificationsEnabled,
-      exactAlarmAllowed: exactAlarmAllowed,
       plannedCount: lastPlan.length,
       nextTriggerAt: _nextTriggerFor(lastPlan),
     );
@@ -56,13 +52,6 @@ class FakeReminderGateway implements ReminderGateway {
     requestCalls++;
     if (supported) notificationsEnabled = true;
     return notificationsEnabled;
-  }
-
-  @override
-  Future<bool> openExactAlarmSettings() async {
-    exactSettingsCalls++;
-    if (supported) exactAlarmAllowed = true;
-    return supported;
   }
 
   @override

@@ -350,7 +350,7 @@ void main() {
     expect(find.textContaining('1月20日'), findsOneWidget);
   });
 
-  testWidgets('统计页展示工时、夜班与加班，设置可调整统计口径和通知', (WidgetTester tester) async {
+  testWidgets('统计页展示工时、夜班与加班，设置只保留通知提醒', (WidgetTester tester) async {
     final FakeReminderGateway reminders = FakeReminderGateway();
     final AppController controller = await pumpApp(
       tester,
@@ -394,16 +394,10 @@ void main() {
     await pumpFrames(tester, 7);
     expect(reminders.requestCalls, 1);
     expect(controller.reminderStatus.notificationsEnabled, isTrue);
-
-    final Finder exactRow = find.byKey(
-      const ValueKey<String>('exact-alarm-row'),
-    );
-    await tester.ensureVisible(exactRow);
-    await pumpFrames(tester, 4);
-    await tester.tap(exactRow);
-    await pumpFrames(tester, 7);
-    expect(reminders.exactSettingsCalls, 1);
-    expect(controller.reminderStatus.exactAlarmAllowed, isTrue);
+    expect(find.byKey(const ValueKey<String>('exact-alarm-row')), findsNothing);
+    expect(find.text('准时送达'), findsNothing);
+    expect(find.textContaining('闹钟'), findsNothing);
+    expect(find.textContaining('未来通知'), findsOneWidget);
   });
 
   testWidgets('设置里新建自定义班次并立即出现在班次列表', (WidgetTester tester) async {
@@ -425,11 +419,22 @@ void main() {
       find.byKey(const ValueKey<String>('new-shift-type-button')),
     );
     await pumpFrames(tester);
+    expect(find.text('班次预览'), findsOneWidget);
+    expect(find.text('先给它一个名字'), findsOneWidget);
+    expect(find.text('它是怎样的班？'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey<String>('shift-name-field')),
       '巡检班',
     );
     await tester.pump();
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('shift-preview-name')),
+          )
+          .data,
+      '巡检班',
+    );
     expect(
       tester
           .widget<TextField>(
@@ -458,8 +463,19 @@ void main() {
     await pumpFrames(tester);
     expect(find.text('新建模板'), findsOneWidget);
     expect(find.text('第 1 天'), findsWidgets);
+    expect(find.text('轮班节奏预览'), findsOneWidget);
+    expect(find.text('排一个循环节奏'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey<String>('template-name-field')),
+      '做四休二',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('template-preview-name')),
+          )
+          .data,
       '做四休二',
     );
     await tester.tap(find.byKey(const ValueKey<String>('save-template')));
