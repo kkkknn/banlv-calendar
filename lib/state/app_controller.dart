@@ -1,23 +1,29 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/home_widget_gateway.dart';
 import '../data/local_store.dart';
 import '../data/reminder_gateway.dart';
 import '../domain/reminder_planner.dart';
+import '../domain/widget_snapshot.dart';
 import '../models/models.dart';
 
 class AppController extends ChangeNotifier {
   AppController({
     LocalStore? store,
     ReminderGateway? reminders,
+    HomeWidgetGateway? homeWidgets,
     DateTime Function()? clock,
   }) : _store = store ?? LocalStore(),
        _reminders = reminders ?? createPlatformReminderGateway(),
+       _homeWidgets = homeWidgets ?? createPlatformHomeWidgetGateway(),
        _clock = clock ?? DateTime.now;
 
   final LocalStore _store;
   final ReminderGateway _reminders;
+  final HomeWidgetGateway _homeWidgets;
   final DateTime Function() _clock;
 
   AppData data = AppData.defaults();
@@ -32,6 +38,7 @@ class AppController extends ChangeNotifier {
     if (saved != null) data = saved;
     loaded = true;
     notifyListeners();
+    await syncHomeWidget();
     await syncReminders();
   }
 
@@ -44,6 +51,17 @@ class AppController extends ChangeNotifier {
       debugPrint('班刻：保存失败（$error）');
     }
     await syncReminders();
+    await syncHomeWidget();
+  }
+
+  /// Pushes a precomputed rolling calendar to Android's native AppWidget.
+  /// Failures never block saving or reminders.
+  Future<void> syncHomeWidget() async {
+    try {
+      await _homeWidgets.sync(jsonEncode(buildWidgetSnapshot(data, _clock())));
+    } catch (error) {
+      debugPrint('班刻：桌面卡片同步失败（$error）');
+    }
   }
 
   Future<void> syncReminders() async {

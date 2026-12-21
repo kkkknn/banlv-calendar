@@ -30,6 +30,7 @@ Future<AppController> pumpApp(
   final AppController controller = AppController(
     clock: fixedNow,
     reminders: reminders,
+    homeWidgets: FakeHomeWidgetGateway(),
   );
   await controller.initialize();
   if (applyTemplate) {

@@ -42,6 +42,24 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "reminderStatus" -> result.success(ReminderScheduler.status(applicationContext))
+                "syncHomeWidget" -> {
+                    val snapshot = call.argument<String>("snapshot")
+                    if (snapshot.isNullOrBlank()) {
+                        result.error("WIDGET_SYNC_FAILED", "Missing widget snapshot", null)
+                    } else {
+                        try {
+                            if (!BanlvWidgetStore.save(applicationContext, snapshot)) {
+                                result.error("WIDGET_SYNC_FAILED", "Could not save widget snapshot", null)
+                            } else {
+                                BanlvWidgetProvider.refreshAll(applicationContext)
+                                BanlvWidgetProvider.scheduleNextTick(applicationContext)
+                                result.success(true)
+                            }
+                        } catch (error: Exception) {
+                            result.error("WIDGET_SYNC_FAILED", error.message ?: "Could not sync widget", null)
+                        }
+                    }
+                }
                 "requestNotificationPermission" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

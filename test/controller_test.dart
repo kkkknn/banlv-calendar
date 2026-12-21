@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:banlv_calendar/data/local_store.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:banlv_calendar/state/app_controller.dart';
@@ -42,6 +44,42 @@ void main() {
     ]);
     expect(reminders.lastPlan, isEmpty);
     expect(controller.reminderStatus.supported, isTrue);
+  });
+
+  test('启动、应用模板、单日改班与删除调整都会同步原生桌面卡片', () async {
+    final FakeReminderGateway reminders = FakeReminderGateway();
+    final FakeHomeWidgetGateway widgets = FakeHomeWidgetGateway();
+    final AppController controller = AppController(
+      clock: fixedNow,
+      reminders: reminders,
+      homeWidgets: widgets,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(widgets.syncCalls, 1);
+    Map<String, dynamic> decode() =>
+        jsonDecode(widgets.lastSnapshot!) as Map<String, dynamic>;
+    List<Map<String, dynamic>> days() =>
+        (decode()['days'] as List<dynamic>).cast<Map<String, dynamic>>();
+    Map<String, dynamic> day(String date) =>
+        days().firstWhere((Map<String, dynamic> item) => item['date'] == date);
+    expect(day('2026-12-20')['name'], isNull);
+
+    await controller.applyTemplate('tpl_2d2n2o', DateTime(2026, 12, 20));
+    expect(widgets.syncCalls, 2);
+    expect(decode()['version'], 1);
+    expect(day('2026-12-20')['name'], '白班');
+    expect(day('2026-12-22')['name'], '夜班');
+    expect(day('2026-12-24')['isOff'], isTrue);
+
+    await controller.setOverride(DateTime(2026, 12, 21), 'night');
+    expect(widgets.syncCalls, 3);
+    expect(day('2026-12-21')['name'], '夜班');
+    expect(day('2026-12-21')['colorValue'], 0xFF4053A0);
+
+    await controller.restoreToTemplate(DateTime(2026, 12, 21));
+    expect(widgets.syncCalls, 4);
+    expect(day('2026-12-21')['name'], '白班');
   });
 
   test('应用模板后生成提醒计划，并通过 SharedPreferences 完整恢复', () async {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">班刻 · 排班卡片</string>
+    <string name="widget_description">今日班次、距下班倒计时，以及本周和下周排班日历</string>
+</resources>

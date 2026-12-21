@@ -247,7 +247,11 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_LOCALE_CHANGED,
-            -> ReminderScheduler.armNext(context)
+            -> {
+                ReminderScheduler.armNext(context)
+                BanlvWidgetProvider.refreshAll(context)
+                BanlvWidgetProvider.scheduleNextTick(context)
+            }
         }
     }
 }

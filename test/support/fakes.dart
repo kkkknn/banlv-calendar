@@ -1,3 +1,4 @@
+import 'package:banlv_calendar/data/home_widget_gateway.dart';
 import 'package:banlv_calendar/data/reminder_gateway.dart';
 
 /// In-memory Android reminder boundary used by widget and controller tests.
@@ -58,5 +59,17 @@ class FakeReminderGateway implements ReminderGateway {
   Future<bool> openNotificationSettings() async {
     notificationSettingsCalls++;
     return supported;
+  }
+}
+
+/// Captures the rolling native widget snapshot at every controller sync.
+class FakeHomeWidgetGateway implements HomeWidgetGateway {
+  int syncCalls = 0;
+  String? lastSnapshot;
+
+  @override
+  Future<void> sync(String snapshotJson) async {
+    syncCalls++;
+    lastSnapshot = snapshotJson;
   }
 }

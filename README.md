@@ -38,6 +38,7 @@ flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
 | 轮班自动铺班 | 内置 **白白夜夜休休 / 上二休二 / 上五休二**；也可新建任意周期模板。选开始日期后先看前 14 天预览，确认即自动循环铺到之后所有日期。 |
 | 单日改班 | 点某天直接打开当日改班面板选另一种班、休息或清空；也可点月历标题旁的笔刷进入**快速排班**，选白班/夜班/休息等笔刷后连点日期直接铺班。只影响当天，不动周期模板；可恢复模板原班并一键撤销。 |
 | 今日 / 下一班 | 顶部深松绿卡片实时显示状态和秒级倒计时：今天有班、正在当班（含跨夜班）、已下班、今天休息、距首班。跨夜班在次日凌晨仍正确显示「正在当班」。 |
+| Android 桌面／侧屏卡片 | 原生 AppWidget：顶部显示今日班次与「距下班 HH:mm」，下面 **两行**分别展示本周、下周的周一至周日排班。深松绿卡片、班次色块，点一下打开班刻。 |
 | 自定义班次与到岗通知 | 名称、日历简称、11 种色块、起止时间、休息扣除（0–120 分钟）、到岗通知提前量（5–120 分钟或不提醒）；支持跨日班和休息类型。提醒统一为普通通知，不再包含闹钟／精确闹钟入口。 |
 | 工时 / 夜班 / 加班统计 | 月度实际工时、夜班次数、夜间工时、加班时长，日均与工作日数，每日工时柱状图，按班次分布。标准工时/日和夜间时段可改。 |
 
@@ -75,6 +76,29 @@ flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
 ![选中日的底部黄历卡：农历冬月十三、干支、宜忌、值神与冲煞](docs/screenshots/web_almanac.png)
 
 > 以上三张为更新后的 Edge 浏览器实际截图。元旦三天显示「休」与「元旦」；1 月 31 日调休显示「班」；普通日期显示农历日，节气日优先显示小寒／大寒／冬至，传统节日如腊八、祭灶日也有标识。
+
+## Android 桌面／侧屏排班卡片
+
+这是真正可被 Android 启动器添加的原生 **AppWidget**（不是 App 内截图，也不是网页卡片）。
+
+![Android 11 模拟器桌面上的班刻 3×2 排班卡片](docs/screenshots/android_widget_closeup.png)
+
+**添加到桌面或侧屏卡片区**：
+
+1. 在 Android 桌面空白处长按 →「小部件 / 卡片」（不同品牌名称可能是「窗口小工具」「服务卡片」）。
+2. 找到 **班刻 · 排班卡片**。
+3. 拖到桌面，或拖到系统的侧屏卡片区。能否把第三方 Android AppWidget 放进某个品牌特有的侧屏／侧边栏，由该卡片区的宿主决定；只要它列出标准 AppWidget，班刻的卡片就会出现。卡片支持横向／纵向放大缩小，添加到桌面后会立即读取最新排班。
+
+**卡片内容**：
+
+- **顶部今日区**：正在当班时（含前一天夜班跨到次日凌晨）显示班制名、时间范围、`正在当班` 和金色的 **「距下班 HH:mm」**，例如 `距下班 10:15`，只精确到分钟。
+- 还未到上班时间显示今日班次与「距上班 HH:mm」；已过结束时间显示「今日已下班」；休息日显示「今天休息」；还没铺班显示今日未排班和引导。不会在非当班状态胡乱显示一个下班倒计时。
+- **下方两行排班日历**：第一行 `本周`、第二行 `下周`，都是周一到周日七列；每列上方是星期和公历日期，下方是袖珍班次色块。色块只写 **白班 / 夜班 / 早班 / 休息等班制名称**，不显示工时。班次名称超过两个汉字时回退到班次简称，避免在小屏上挤压。今天用金色日期强调，今天所在的本周标签也是金色。
+- **实时更新**：内置每分钟一次的非精确 RTC 轻量刷新（不唤醒锁屏、不申请精确闹钟）；最后一张卡片移除后自动取消。实测 `10:15 → 10:14` 自动变化。另外保留 AppWidget 自带的 30 分钟周期兜底。
+- **数据同步**：Flutter 在启动及每次保存排班／模板／单日调整后，把 `today-8天 … today+400天` 的预计算日历通过 `syncHomeWidget` 通道发给原生私有存储。原生只按日期选择并渲染，不重复实现轮班算法，所以卡片与 App 内的模板、覆盖关系一致。超过 400 天未打开 App 时未来日期会显示 `—`，打开 App 后快照即自动续期。
+- **实测环境**：Pixel Launcher / Android 11（API 30）模拟器，3×2 卡片。使用真实渲染截图作为小部件预览；实际验证了从启动器添加卡片、应用模板后数据落盘、当班 `距下班 10:15→10:14`、上班前 `距上班 00:29`、跨夜 `跨夜当班·距下班 06:29`、休息日与已下班文案，以及系统时间／时区更改后的刷新。当前没有连接实体 OnePlus 手机，因此品牌侧屏面板本身的入口未做实机验证。
+
+完整桌面截图：[android_widget_home.png](docs/screenshots/android_widget_home.png)。原生实现见 `BanlvWidgetProvider.kt`、`res/layout/banlv_widget.xml`、`res/xml/banlv_widget_info.xml`；Flutter 快照见 `lib/domain/widget_snapshot.dart`。
 
 ## 早期桌面渲染预览
 
@@ -127,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\install_wireless.ps1 
 
 Deliverable APK（构建后复制到 `dist/`）：
 
-- `dist/banlv-1.0.0-arm64-release.apk`：推荐日常安装；arm64-v8a，约 38.7 MB（内置三款 Noto Sans SC 字重后体积增加）。仅 `POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED` 和 AndroidX 自动权限，已用 aapt2 确认**没有** `SCHEDULE_EXACT_ALARM` 与 `INTERNET`；v2 验签通过。
+- `dist/banlv-1.0.0-arm64-release.apk`：推荐日常安装；arm64-v8a，约 38.8 MB（内置三款 Noto Sans SC 字重后体积增加）。仅 `POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED` 和 AndroidX 自动权限，已用 aapt2 确认**没有** `SCHEDULE_EXACT_ALARM` 与 `INTERNET`；v2 验签通过。
 - `dist/banlv-1.0.0-arm64-debug.apk`：调试构建，约 96.6 MB，含 Flutter 调试所需 INTERNET 权限。
 
 > 这两个 APK 已按本轮源码重新构建（浏览器调试版、跟手翻月、内置字体、简化通知、主题化编辑器、农历法定节假日与黄历），Kotlin/Gradle 编译通过；本轮没有重新远程安装到手机，真机验证表是上一阶段基线的历史记录。日常体验优先用浏览器调试地址；手机适配等后续功能稳定后再继续。
@@ -173,7 +197,7 @@ flutter build web --release
 - 同一时刻只有一套启用的基础轮班。应用新模板会从所选开始日期起重排基础班次；**已有单日调整会保留**，因此它们可能和新模板不同。
 - 修改正在使用的模板节奏会立即重排由它生成的日期（不会删除单日调整）。这是当前 MVP 的设计边界，不是历史版本系统。
 - 修改某个班次类型会影响所有引用它的模板/日期；被模板、单日调整使用或内置的类型禁止直接删除，可改名、改色、改时间。
-- 本版尚未实现云同步、多套班表并存、薪酬计算、桌面小组件、导入导出、自动备份与历史版本回滚。
+- 本版尚未实现云同步、多套班表并存、薪酬计算、导入导出、自动备份与历史版本回滚。
 - 法定节假日是随 `lunar` 版本内置的官方安排快照（2001–2027）；节日与农历以历法库为准，黄历宜忌属于传统民俗文本，不是科学预测。每次公开发布前可在 `pubspec.lock` 核对锁定版本并更新快照。
 
 ## 到岗通知说明
@@ -192,10 +216,12 @@ lib/
   domain/statistics.dart          纯函数：工时、夜班重叠、加班、月度聚合
   domain/reminder_planner.dart    纯函数：未来提醒计划
   domain/chinese_almanac.dart     离线农历、节气、法定节假日/调休与黄历字段（lunar 封装、按日缓存）
+  domain/widget_snapshot.dart     给 Android 卡片的 409 天预计算排班快照
   data/local_store.dart           SharedPreferences JSON 持久化
   data/reminder_gateway.dart      Android MethodChannel；Web 通知权限与单条计时投递；桌面安全降级
+  data/home_widget_gateway.dart   syncHomeWidget 通道；Web/桌面 no-op
   data/web_notification_bridge*.dart  浏览器 Notification API 桥接与 VM stub
-  state/app_controller.dart       不可变数据更新、持久化、提醒同步
+  state/app_controller.dart       不可变数据更新、持久化、提醒与桌面卡片快照同步
   app.dart                        MaterialApp；Web 宽屏居中画布与窄屏响应式切换
   theme/app_theme.dart            原创设计令牌与 Material 3 主题
   screens/shift_type_editor_screen.dart  主题化新建／编辑班次页（实时预览）
@@ -209,15 +235,19 @@ web/                              index.html / manifest / 原创 PWA 图标（�
 android/app/src/main/kotlin/com/banlv/kcalendar/
   MainActivity.kt                 MethodChannel、仅通知权限、通知系统设置跳转
   ReminderScheduler.kt            非精确后台投递普通通知、通知渠道、接收器、重启重排
+  BanlvWidgetProvider.kt          原生 AppWidget：今日状态／HH:mm 倒计时／本周下周两行、快照存储、非精确分钟刷新
+android/app/src/main/res/layout/banlv_widget.xml   RemoteViews 卡片布局
+android/app/src/main/res/drawable*/             深松绿卡片底、11 个班次色块、启动器预览图
+android/app/src/main/res/xml/banlv_widget_info.xml  卡片尺寸、30 分钟兜底周期、预览元数据
 android/app/src/main/res/          原创自适应图标、启动页、通知小图标、主题色
-test/                              60 个领域/控制器/Widget 测试
+test/                              64 个领域/控制器/Widget 测试
 tool/                              run_web.ps1、无线安装、品牌素材生成（含 Web 图标）
 docs/screenshots/                  浏览器实测、历史桌面与真机截图
 ```
 
 ## 测试
 
-`flutter test` 当前 **60 项全部通过**，`flutter analyze` 无告警。覆盖：
+`flutter test` 当前 **64 项全部通过**，`flutter analyze` 无告警。覆盖：
 
 - 六天/四天周期、跨月、闰年、单日覆盖/显式清空/恢复、开始日前不铺班；
 - 今日/下一班、倒计时、跨夜当班、班次结束整点、休息日及未来首班；
@@ -230,12 +260,14 @@ docs/screenshots/                  浏览器实测、历史桌面与真机截图
 - 新版编辑器：新建班次页显示主题预览、分组与实时名称更新；新建模板页显示节奏预览、命名实时更新并可正常保存。
 - 农历与节假日：2026 春节正月初一、干支生肖、宜忌冲煞纳音；普通日冬月十三与缓存；2026 元旦调休 1 月 4 日记「班」、冬至节气替换农历日显示；2027 春节数据和 2028 不猜测节假日。
 - 日期格样式与黄历：有班／休息／未排班单元格背景同为固定纸色；班次色块保留班次色且明显小于格高；农历十三、元旦「休」、调休「班」可见；底部黄历随选中日渲染并随翻月更新；360×800 窄屏无溢出。
+- Android 卡片数据：409 天快照覆盖昨天跨夜、本周、下周与一年多滚动；模板轮转、休息类型、单日改班、显式清空、未排班正确；周日晚间快照仍包含完整本周和下周；控制器启动、应用模板、改班、恢复时都会同步。
+- Android 原生卡片运行验证：在 API 30 模拟器构建、安装、长按桌面添加 3×2 AppWidget；实际核对当班、上班前、跨夜、休息、已下班与分钟跳动，并检查启动器无加载错误。
 
 早期生成桌面截图的临时 Windows QA 壳已从工作区删除；现在仓库同时包含 `web/` 浏览器入口与 Android 工程。
 
 ## 后续路线
 
-1. **桌面小组件**：最近班次与月历小组件（原生 AppWidget + Dart 数据同步）。
+1. **继续完善桌面／侧屏卡片**：增加更多可挑选尺寸预设与设置页内的一键添加引导；在实体 OnePlus 手机侧屏上确认具体入口与外观。
 2. **先完善浏览器版功能**：结合浏览器反馈继续打磨交互，再统一评估移动端布局、浏览器关闭页面后的通知投递和离线 PWA 细节。
 3. **导入 / 导出**：JSON 全量备份、CSV 工时、iCal 订阅/导出。
 4. **备份与恢复**：本地 SAF 文件选择、可校验的加密备份（仍不依赖云账号）。
