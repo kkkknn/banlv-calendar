@@ -1,6 +1,5 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 class ReminderStatus {
@@ -52,7 +51,8 @@ class MethodChannelReminderGateway implements ReminderGateway {
     'com.banlv.kcalendar/native',
   );
 
-  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<ReminderStatus> sync(List<Map<String, dynamic>> plan) async {

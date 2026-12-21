@@ -2,17 +2,39 @@
 
 > 把日子，排成自己喜欢的节奏。
 
-**班刻**是一款原创、离线优先的 Android 轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play，所有排班与统计都只在本机完成。
+**班刻**是一款原创、离线优先的轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play。当前阶段以 **Flutter Web 浏览器调试版**为主，Android 工程与真机安装记录保留，等功能稳定后再同步移动端体验。
 
-![班刻在 OnePlus PYB110 上的实际界面](docs/screenshots/device_calendar.png)
+![班刻 · 浏览器调试版](docs/screenshots/web_preview.png)
 
-> 上图是 **OnePlus PYB110 / Android 17（SDK 37）真机**运行调试构建的实际截图：调试时在手机上实际应用了「上二休二」（自 2026-12-20 起），倒计时、单日改班和本机提醒计划均在真机上读取验证。下文另外提供同一套 Flutter 界面的桌面渲染预览；桌面预览使用静态演示日期，提醒权限区域用模拟的 Android 状态。
+> 上图是 Edge 浏览器实际运行的桌面调试版（2026-12-21）：宽屏时 App 位于居中的手机比例画布中，窄窗口自动使用真实响应式布局。下文保留早期桌面 QA 预览与 OnePlus PYB110 真机验证记录。
+
+## 浏览器调试（当前推荐）
+
+**现在直接打开：<http://127.0.0.1:8088>**（本次会话已启动 `flutter run -d web-server`，端口 `8088`，本机访问）。
+
+如果服务已停止，在项目根目录任选一种方式重新启动：
+
+```powershell
+# 方式一：现成脚本（默认 127.0.0.1:8088，等待编译后保持运行）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\run_web.ps1
+
+# 方式二：直接运行 Flutter
+$env:Path = 'E:\Code\Flutter\flutter\bin;' + $env:Path
+flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
+```
+
+- **操作**：鼠标点击按钮／日期；在月历区域按住鼠标左右拖动可跟手翻月；也可用触控板或触屏滑动。滚轮上下滚动页面。底部四个标签继续切换日历、轮班、统计、设置。
+- **浏览器画布**：宽度大于 `640px` 时，把 App 放在居中的 `440px` 手机比例画布中，底部弹层也限制在画布内；窗口缩到 `640px` 以下自动采用窄屏布局。最大高度 `900px`，小窗口会自适应高度并保留滚动。
+- **中文字体**：Web 版内置开源 **Noto Sans SC**（Regular / Medium / Bold，SIL OFL 1.1，许可证在 `assets/fonts/OFL-NotoSansSC.txt`），不依赖 Google Fonts 联网下载，避免中文回退字体导致布局和字重跳动。
+- **数据位置**：浏览器里的班次、模板、单日调整和统计口径存在当前浏览器的 `localStorage`（键 `flutter.banlv_state_v1`），刷新会保留；换浏览器或清除站点数据会回到引导页。与 Android 真机数据互不相通。
+- **平台边界**：Web 是功能预览与调试版；系统通知、精确闹钟、开机重排目前只有 Android 原生实现。浏览器版提醒网关返回「不支持」，不会弹系统通知，但排班、倒计时、快速排班和统计可以正常调试。移动端适配／提醒放到功能稳定后的阶段。
+- **已验证**：Edge 实际加载、选《上二休二》并应用、浏览器刷新后数据保留、滚轮滚动、快速排班栏、方向性翻月、鼠标按住拖动跟手及松手吸附、`回到今天`；浏览器控制台无 error／exception。
 
 ## 已实现的 MVP
 
 | 体验 | 班刻的做法 |
 | --- | --- |
-| 月历一眼看清 | 周一起始的月历色块，班次简称和工作时长直接显示在色块里；今天、选中日、单日调整有独立标识；支持左右滑动或箭头翻月、一键回到今天。 |
+| 月历一眼看清 | 周一起始的月历色块，班次简称和工作时长直接显示在色块里；今天、选中日、单日调整有独立标识；支持箭头或左右滑动翻月、一键回到今天。 |
 | 轮班自动铺班 | 内置 **白白夜夜休休 / 上二休二 / 上五休二**；也可新建任意周期模板。选开始日期后先看前 14 天预览，确认即自动循环铺到之后所有日期。 |
 | 单日改班 | 点某天直接打开当日改班面板选另一种班、休息或清空；也可点月历标题旁的笔刷进入**快速排班**，选白班/夜班/休息等笔刷后连点日期直接铺班。只影响当天，不动周期模板；可恢复模板原班并一键撤销。 |
 | 今日 / 下一班 | 顶部深松绿卡片实时显示状态和秒级倒计时：今天有班、正在当班（含跨夜班）、已下班、今天休息、距首班。跨夜班在次日凌晨仍正确显示「正在当班」。 |
@@ -23,12 +45,15 @@
 
 - **首次打开**就是一张白纸和原创引导，不预置任何虚假的个人排班；点击「去排一套轮班」即可开始。
 - **快速排班模式**：参考截图里最直观的「点一下就上班次」体验，班刻把笔刷放在月历标题旁；进入后底部浮出可横向滑动的班次调色盘，点日期即铺所选班次。继续选其他笔刷可连续涂改；提示条会抬高到调色盘上方，不挡操作；完成后一键退出。
+- **顺滑翻月**：月历改为 `PageView` 月份画布，箭头翻月是 `420ms easeOutCubic` 方向性横向滑动（下月从右进、上月从左进）；鼠标／手指拖动时页面实时跟手，松手按距离和速度吸附到相邻月或回弹。每页固定六周网格，避免 4／5／6 周月份切换时高度跳动；快速连续翻月也只由最新目标更新选中日。翻月后保留「日」并在短月自动收紧到月末。
 - **无网权限**：Release APK 的清单只请求通知、精确闹钟（特殊访问）和开机重排提醒，不请求 `INTERNET`、定位、通讯录等；没有埋点、广告 SDK、账号或支付 SDK。
 - **本机持久化**：班次、模板、单日调整、统计口径保存为一个版本化 JSON（`SharedPreferences` 应用私有空间）。异常损坏的数据会安全回退默认配置。
 - **提醒可重排**：Android 原生 Kotlin 用 `AlarmManager` 提前提醒；只常驻一个最近闹钟，响铃后自动排下一个；重启、改时间、改时区、重装更新后从持久计划恢复。
 - **两种构建**：`debug` 便于 `flutter run` / logcat 调试；`release` 体积更小、无 INTERNET 权限，适合日常离线使用。两者本机均用 Android Debug 证书签名，可覆盖升级；应用数据保留。
 
-## 桌面渲染预览
+## 早期桌面渲染预览
+
+> 以下是改版前的 Windows 桌面 QA 截图，用于保留初始视觉记录；当前界面以浏览器版为准。
 
 | 快速排班 | 首次引导 |
 | --- | --- |
@@ -78,6 +103,8 @@ Deliverable APK（构建后复制到 `dist/`）：
 - `dist/banlv-1.0.0-arm64-release.apk`：推荐日常安装；arm64-v8a，约 18–20 MB。
 - `dist/banlv-1.0.0-arm64-debug.apk`：调试构建，含 Flutter 热重载/VM Service 所需 INTERNET 权限，体积较大。
 
+> 这两个 APK 是上一阶段真机验证时构建的稳定基线；本轮已把开发重心切到浏览器（Web 版翻月动画、内置字体、Web 适配），Android 端的最终同步重建留到功能完善后再做。已有 APK 可继续安装体验原有功能。
+
 ## 从源码构建与测试
 
 本机验证环境：Flutter 3.29.2 / Dart 3.7.2、JDK 17、Android SDK（compile/target 35）、Gradle 8.9、Gradle Plugin 8.5.2、Kotlin 1.9.0。Android 最低版本 8.0（API 26），原生提醒层使用 `java.time` 和 `NotificationChannel`。
@@ -93,6 +120,9 @@ flutter test
 
 flutter build apk --debug --target-platform android-arm64
 flutter build apk --release --target-platform android-arm64
+
+# 浏览器版检查
+flutter build web --release
 ```
 
 输出在 `build/app/outputs/flutter-apk/`：`app-debug.apk` 与 `app-release.apk`。Release 当前沿用 Flutter 模板的 debug keystore 签名，适合个人侧载测试；如以后要上架应用商店，请换成自己保管的正式发布密钥并重新评估签名与上架政策。
@@ -134,23 +164,26 @@ lib/
   domain/statistics.dart          纯函数：工时、夜班重叠、加班、月度聚合
   domain/reminder_planner.dart    纯函数：未来提醒计划
   data/local_store.dart           SharedPreferences JSON 持久化
-  data/reminder_gateway.dart      Dart → Android 原生 MethodChannel 边界
+  data/reminder_gateway.dart      Android MethodChannel 边界；Web／桌面安全降级为不支持
   state/app_controller.dart       不可变数据更新、持久化、提醒同步
+  app.dart                        MaterialApp；Web 宽屏居中画布与窄屏响应式切换
   theme/app_theme.dart            原创设计令牌与 Material 3 主题
   screens/                        日历/轮班/统计/设置/编辑器/底部选择面板
   widgets/                        品牌标、卡片、选择器、通用控件
+assets/fonts/                     开源 Noto Sans SC Regular/Medium/Bold 与 OFL 许可证
+web/                              index.html / manifest / 原创 PWA 图标（浏览器入口）
 android/app/src/main/kotlin/com/banlv/kcalendar/
   MainActivity.kt                 MethodChannel、通知权限、系统设置跳转
   ReminderScheduler.kt            AlarmManager 排程、通知渠道、提醒接收器、重启重排
 android/app/src/main/res/          原创自适应图标、启动页、通知小图标、主题色
-test/                              51 个领域/控制器/Widget 测试
-tool/                              无线安装、品牌素材生成
-docs/screenshots/                  真实 Flutter 渲染的界面预览
+test/                              52 个领域/控制器/Widget 测试
+tool/                              run_web.ps1、无线安装、品牌素材生成（含 Web 图标）
+docs/screenshots/                  浏览器实测、历史桌面与真机截图
 ```
 
 ## 测试
 
-`flutter test` 当前 **51 项全部通过**，`flutter analyze` 无告警。覆盖：
+`flutter test` 当前 **52 项全部通过**，`flutter analyze` 无告警。覆盖：
 
 - 六天/四天周期、跨月、闰年、单日覆盖/显式清空/恢复、开始日前不铺班；
 - 今日/下一班、倒计时、跨夜当班、班次结束整点、休息日及未来首班；
@@ -158,16 +191,18 @@ docs/screenshots/                  真实 Flutter 渲染的界面预览
 - 提醒提前量、前一日触发、休息日跳过、单日改班后的提醒、未来约 400 天、计划字段；
 - 本地存储完整往返、损坏回退、撤销、删除保护、权限状态刷新、重置；
 - Widget 流程：首次引导 → 选模板 → 铺班 → 倒计时；点日期直接改班与撤销；快速排班笔刷连点铺班/跳过同班次/恢复模板/撤销/退出；翻月/跳回今天；统计与设置；新建班次/模板；360×800 紧凑屏（含快速排班栏）无布局溢出。
+- 翻月动画：下一月从右滑入的中间帧位置与方向、动画终态、鼠标拖动中页面实时跟手、松手吸附下月、反向拖动回上月并更新选中日。
 
-为了生成截图，临时桌面 QA 壳已从工作区删除；正式项目只交付 Android 平台。
+早期生成桌面截图的临时 Windows QA 壳已从工作区删除；现在仓库同时包含 `web/` 浏览器入口与 Android 工程。
 
 ## 后续路线
 
 1. **桌面小组件**：最近班次与月历小组件（原生 AppWidget + Dart 数据同步）。
-2. **导入 / 导出**：JSON 全量备份、CSV 工时、iCal 订阅/导出。
-3. **备份与恢复**：本地 SAF 文件选择、可校验的加密备份（仍不依赖云账号）。
-4. **薪酬估算**：按班次/节假日倍率、夜班津贴、小时工资估算，保持估算口径透明可关闭。
-5. 更多轮班规则：多套班表并行、临时换班双方确认、模板版本与历史冻结。
+2. **先完善浏览器版功能**：结合浏览器反馈继续打磨交互，再统一评估移动端布局、系统通知和离线 PWA 细节。
+3. **导入 / 导出**：JSON 全量备份、CSV 工时、iCal 订阅/导出。
+4. **备份与恢复**：本地 SAF 文件选择、可校验的加密备份（仍不依赖云账号）。
+5. **薪酬估算**：按班次/节假日倍率、夜班津贴、小时工资估算，保持估算口径透明可关闭。
+6. 更多轮班规则：多套班表并行、临时换班双方确认、模板版本与历史冻结。
 
 ---
 

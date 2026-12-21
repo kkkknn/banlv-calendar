@@ -1,4 +1,4 @@
-"""Generate 班刻's original launcher icon and Android splash artwork.
+"""Generate 班刻's original launcher, Android splash and browser icons.
 
 The mark is a deliberately open clock ring with a small orbit dot. It is drawn
 from primitives here; no third-party artwork or icon pack is used.
@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
 DOCS = ROOT / "docs"
+WEB = ROOT / "web"
 WORK = 1024
 
 TERRA_LIGHT = (242, 138, 96)
@@ -100,9 +101,19 @@ def main() -> None:
         save_resized(legacy, folder / "ic_splash.png", round(112 * scale))
     DOCS.mkdir(parents=True, exist_ok=True)
     save_resized(legacy, DOCS / "icon.png", 512)
+    # Browser/PWA artwork comes from the same original clock mark. Maskable
+    # icons are full-bleed because the OS applies its own shape mask.
+    maskable = gradient_square()
+    draw_clock_mark(maskable)
+    save_resized(legacy, WEB / "icons" / "Icon-192.png", 192)
+    save_resized(legacy, WEB / "icons" / "Icon-512.png", 512)
+    save_resized(maskable, WEB / "icons" / "Icon-maskable-192.png", 192)
+    save_resized(maskable, WEB / "icons" / "Icon-maskable-512.png", 512)
+    save_resized(maskable, WEB / "icons" / "apple-touch-icon.png", 192)
+    save_resized(legacy, WEB / "favicon.png", 32)
     # A standalone image for README and store-style presentation.
     save_resized(make_legacy_icon(), ROOT / "android" / "app" / "src" / "main" / "res" / "mipmap-xxxhdpi" / "ic_launcher.png", 192)
-    print("Generated original 班刻 launcher, adaptive foreground and splash assets.")
+    print("Generated original 班刻 launcher, adaptive foreground, splash and web icons.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="班刻——原创、离线优先的轮班日历。轮班模板自动铺班，快速涂班、单日改班、倒计时、工时与夜班统计。">
+  <meta name="theme-color" content="#1F4D42">
+  <meta name="color-scheme" content="light">
+
+  <!-- PWA / mobile browser icons use the same original BanKe clock mark. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="班刻">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>班刻 · 离线排班日历</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #f7f2e9;
+      color: #213b32;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    #loading img { width: 74px; height: 74px; }
+    #loading strong { font-size: 22px; letter-spacing: 2px; }
+    #loading span { color: #61766e; font-size: 13px; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+  <div id="loading" aria-label="班刻正在载入">
+    <img src="icons/Icon-192.png" alt="">
+    <strong>班刻</strong>
+    <span>正在展开你的日历…</span>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.getElementById('loading');
+      if (loader) loader.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import 'package:banlv_calendar/app.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:banlv_calendar/state/app_controller.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -118,7 +119,12 @@ void main() {
       '白班',
     );
 
-    await tester.tap(find.byKey(const ValueKey<String>('edit-selected-day')));
+    final Finder editDay = find.byKey(
+      const ValueKey<String>('edit-selected-day'),
+    );
+    await tester.ensureVisible(editDay);
+    await pumpFrames(tester, 2);
+    await tester.tap(editDay);
     await pumpFrames(tester);
     expect(find.text('改这一天为'), findsOneWidget);
     expect(find.textContaining('只改这一天'), findsOneWidget);
@@ -178,7 +184,7 @@ void main() {
     expect(find.text('改这一天为'), findsNothing);
 
     await tester.tap(find.byTooltip('下个月'));
-    await pumpFrames(tester, 3);
+    await pumpFrames(tester, 5);
     expect(find.text('2027年 1月'), findsOneWidget);
     expect(find.text('回到今天'), findsOneWidget);
     expect(
@@ -186,8 +192,8 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('回到今天'));
-    await pumpFrames(tester, 3);
+    await tester.tap(find.byKey(const ValueKey<String>('go-today-2027-1')));
+    await pumpFrames(tester, 5);
     expect(find.text('2026年 12月'), findsOneWidget);
     expect(
       tester
@@ -269,6 +275,79 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('quick-mode-done')));
     await pumpFrames(tester, 3);
     expect(find.byKey(const ValueKey<String>('quick-paint-bar')), findsNothing);
+  });
+
+  testWidgets('翻月有方向性滑动动画，鼠标拖动时页面跟随并在松手后吸附', (WidgetTester tester) async {
+    await pumpApp(tester, applyTemplate: true);
+    final PageView pager = tester.widget<PageView>(
+      find.byKey(const ValueKey<String>('month-pager')),
+    );
+    final PageController pages = pager.controller!;
+    final int startPage = pages.page!.round();
+    expect(pages.page, closeTo(startPage.toDouble(), 0.001));
+
+    // Arrow button: the next month slides in from the right.
+    await tester.tap(find.byTooltip('下个月'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    final double arrowMid = pages.page!;
+    expect(arrowMid, greaterThan(startPage + 0.05));
+    expect(arrowMid, lessThan(startPage + 1));
+    final Finder december = find.byKey(
+      const ValueKey<String>('month-view-2026-12'),
+    );
+    final Finder january = find.byKey(
+      const ValueKey<String>('month-view-2027-01'),
+    );
+    expect(december, findsOneWidget);
+    expect(january, findsOneWidget);
+    expect(
+      tester.getTopLeft(january).dx,
+      greaterThan(tester.getTopLeft(december).dx),
+    );
+    await tester.pump(const Duration(milliseconds: 380));
+    expect(pages.page!.round(), startPage + 1);
+    expect(find.text('2027年 1月'), findsOneWidget);
+    expect(find.text('2026年 12月'), findsNothing);
+
+    // Mouse drag: the page tracks the pointer before release (browser+desktop).
+    final Offset calendarCenter = tester.getCenter(
+      find.byKey(const ValueKey<String>('month-pager')),
+    );
+    final TestGesture drag = await tester.startGesture(
+      calendarCenter,
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await drag.moveBy(const Offset(-30, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await drag.moveBy(const Offset(-60, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(pages.page!, greaterThan(startPage + 1.05));
+    expect(pages.page!, lessThan(startPage + 2));
+    await drag.moveBy(const Offset(-180, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    await drag.up();
+    await pumpFrames(tester, 10);
+    expect(pages.page!.round(), startPage + 2);
+    expect(find.text('2027年 2月'), findsOneWidget);
+
+    // Drag in the opposite direction to go back; selected day follows month.
+    final TestGesture back = await tester.startGesture(
+      calendarCenter,
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await back.moveBy(const Offset(30, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await back.moveBy(const Offset(190, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(pages.page!, lessThan(startPage + 1.95));
+    await back.up();
+    await pumpFrames(tester, 10);
+    expect(pages.page!.round(), startPage + 1);
+    expect(find.textContaining('1月20日'), findsOneWidget);
   });
 
   testWidgets('统计页展示工时、夜班与加班，设置可调整统计口径和通知', (WidgetTester tester) async {

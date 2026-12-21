@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 
@@ -14,6 +15,10 @@ import 'day_shift_sheet.dart';
 import 'shift_types_screen.dart';
 
 const String _restoreBrush = '__restore_template__';
+const int _firstMonthYear = 2000;
+const int _monthPageCount = 2400;
+const Duration _monthSlideDuration = Duration(milliseconds: 420);
+const double _monthPageHeight = 484;
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.onOpenRoster});
@@ -32,6 +37,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
   AppController? _controller;
   bool _quickMode = false;
   String? _quickBrushId;
+  PageController? _monthController;
+  int _requestedPage = 0;
+  bool _programmaticMonthScroll = false;
+
+  DateTime _monthForPage(int page) =>
+      DateTime(_firstMonthYear + page ~/ 12, page % 12 + 1);
+
+  int _pageForMonth(DateTime month) =>
+      ((month.year - _firstMonthYear) * 12 + month.month - 1).clamp(
+        0,
+        _monthPageCount - 1,
+      );
 
   @override
   void initState() {
@@ -50,6 +67,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _now = controller.now;
       _visibleMonth = DateTime(_now.year, _now.month);
       _selectedDate = dateOnly(_now);
+      _requestedPage = _pageForMonth(_visibleMonth);
+      _visibleMonth = _monthForPage(_requestedPage);
+      _monthController?.dispose();
+      _monthController = PageController(initialPage: _requestedPage);
     }
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -60,43 +81,128 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _monthController?.dispose();
     super.dispose();
   }
 
   void _moveMonth(int delta) {
-    final DateTime target = DateTime(
-      _visibleMonth.year,
-      _visibleMonth.month + delta,
+    final int targetPage = (_requestedPage + delta).clamp(
+      0,
+      _monthPageCount - 1,
     );
+    if (targetPage == _requestedPage) return;
+    final DateTime target = _monthForPage(targetPage);
     final int day = math.min(
       _selectedDate.day,
       daysInMonth(target.year, target.month),
     );
     setState(() {
+      _requestedPage = targetPage;
       _visibleMonth = target;
       _selectedDate = DateTime(target.year, target.month, day);
+    });
+    _animateMonthPage(targetPage);
+  }
+
+  void _animateMonthPage(int targetPage) {
+    final PageController? controller = _monthController;
+    if (controller == null || !controller.hasClients) return;
+    _programmaticMonthScroll = true;
+    controller
+        .animateToPage(
+          targetPage,
+          duration: _monthSlideDuration,
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (!mounted || _monthController != controller) return;
+          // A newer tap may have requested another page while this animation
+          // was in flight. Only the newest destination owns the state.
+          if (_requestedPage != targetPage) return;
+          final int landed = (controller.page ?? targetPage.toDouble()).round();
+          final DateTime landedMonth = _monthForPage(landed);
+          _programmaticMonthScroll = false;
+          if (landed != _requestedPage ||
+              !isSameMonth(_visibleMonth, landedMonth)) {
+            final int day = math.min(
+              _selectedDate.day,
+              daysInMonth(landedMonth.year, landedMonth.month),
+            );
+            setState(() {
+              _requestedPage = landed;
+              _visibleMonth = landedMonth;
+              _selectedDate = DateTime(
+                landedMonth.year,
+                landedMonth.month,
+                day,
+              );
+            });
+          }
+        });
+  }
+
+  void _onMonthPageChanged(int page) {
+    if (!mounted) return;
+    final DateTime month = _monthForPage(page);
+    setState(() {
+      _visibleMonth = month;
+      if (_programmaticMonthScroll) return;
+      // Manual swipes and mouse drags land here. Keep the chosen day number
+      // when possible, clamping it for shorter months.
+      _requestedPage = page;
+      if (!isSameMonth(_selectedDate, month)) {
+        final int day = math.min(
+          _selectedDate.day,
+          daysInMonth(month.year, month.month),
+        );
+        _selectedDate = DateTime(month.year, month.month, day);
+      }
     });
   }
 
   void _goToday() {
     final DateTime today = dateOnly(_now);
+    final int targetPage = _pageForMonth(today);
+    if (targetPage == _requestedPage) {
+      setState(() {
+        _visibleMonth = DateTime(today.year, today.month);
+        _selectedDate = today;
+      });
+      return;
+    }
     setState(() {
+      _requestedPage = targetPage;
       _visibleMonth = DateTime(today.year, today.month);
       _selectedDate = today;
     });
+    _animateMonthPage(targetPage);
   }
 
-  Future<void> _selectDate(AppController controller, DateTime date) async {
-    final bool tappedCurrentMonth = isSameMonth(date, _visibleMonth);
+  Future<void> _selectDate(
+    AppController controller,
+    DateTime date,
+    DateTime pageMonth,
+  ) async {
+    final DateTime tapped = dateOnly(date);
+    if (!isSameMonth(tapped, pageMonth)) {
+      final DateTime targetMonth = DateTime(tapped.year, tapped.month);
+      final int targetPage = _pageForMonth(targetMonth);
+      setState(() {
+        _requestedPage = targetPage;
+        _visibleMonth = targetMonth;
+        _selectedDate = tapped;
+      });
+      _animateMonthPage(targetPage);
+      return;
+    }
     setState(() {
-      _selectedDate = dateOnly(date);
-      _visibleMonth = DateTime(date.year, date.month);
+      _selectedDate = tapped;
+      _visibleMonth = pageMonth;
     });
-    if (!tappedCurrentMonth) return;
     if (_quickMode) {
-      await _paintDate(controller, dateOnly(date));
+      await _paintDate(controller, tapped);
     } else {
-      await _editDate(controller, dateOnly(date));
+      await _editDate(controller, tapped);
     }
   }
 
@@ -145,7 +251,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ? data.workingShifts.first.id
                   : (data.shifts.isNotEmpty ? data.shifts.first.id : null);
         }
-        _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
+        final DateTime selectedMonth = DateTime(
+          _selectedDate.year,
+          _selectedDate.month,
+        );
+        final int selectedPage = _pageForMonth(selectedMonth);
+        _requestedPage = selectedPage;
+        _visibleMonth = _monthForPage(selectedPage);
+        final PageController? monthController = _monthController;
+        if (monthController != null && monthController.hasClients) {
+          _programmaticMonthScroll = false;
+          monthController.jumpToPage(selectedPage);
+        }
       }
     });
   }
@@ -219,85 +336,92 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final AppController controller = AppScope.of(context);
     final AppData data = controller.data;
     final DutySnapshot duty = ScheduleEngine.nextShift(data, _now);
-    final PeriodStats monthStats = StatisticsEngine.forMonth(
-      data,
-      _visibleMonth.year,
-      _visibleMonth.month,
-    );
-
     final String? brushId =
         _quickBrushId == _restoreBrush || data.shiftById(_quickBrushId) != null
             ? _quickBrushId
             : null;
+    final PageController? monthController = _monthController;
 
     return Column(
       children: <Widget>[
         Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragEnd: (DragEndDetails details) {
-              final double velocity = details.primaryVelocity ?? 0;
-              if (velocity > 240) {
-                _moveMonth(-1);
-              } else if (velocity < -240) {
-                _moveMonth(1);
-              }
-            },
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      const Expanded(child: AppLogo(size: 35)),
-                      _TodayChip(now: _now),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  if (!data.hasActiveSchedule && data.overrides.isEmpty)
-                    _WelcomeHero(onOpenRoster: widget.onOpenRoster)
-                  else
-                    _DutyHero(
-                      snapshot: duty,
-                      onOpenRoster: widget.onOpenRoster,
-                    ),
-                  const SizedBox(height: 24),
-                  _MonthHeading(
-                    month: _visibleMonth,
-                    workDays: monthStats.workDayCount,
-                    workMinutes: monthStats.workMinutes,
-                    isCurrentMonth: isSameMonth(_visibleMonth, _now),
-                    quickMode: _quickMode,
-                    onToggleQuick: () => _toggleQuickMode(data),
-                    onPrevious: () => _moveMonth(-1),
-                    onNext: () => _moveMonth(1),
-                    onToday: _goToday,
-                  ),
-                  const SizedBox(height: 15),
-                  const _WeekdayHeader(),
-                  const SizedBox(height: 7),
-                  _MonthGrid(
-                    data: data,
-                    visibleMonth: _visibleMonth,
-                    selectedDate: _selectedDate,
-                    today: dateOnly(_now),
-                    onSelect: (DateTime date) {
-                      _selectDate(controller, date);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  _ShiftLegend(shifts: data.shifts),
-                  const SizedBox(height: 16),
-                  _SelectedDayCard(
-                    data: data,
-                    date: _selectedDate,
-                    today: dateOnly(_now),
-                    onEdit: () => _editDate(controller, _selectedDate),
-                  ),
-                ],
-              ),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Expanded(child: AppLogo(size: 35)),
+                    _TodayChip(now: _now),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (!data.hasActiveSchedule && data.overrides.isEmpty)
+                  _WelcomeHero(onOpenRoster: widget.onOpenRoster)
+                else
+                  _DutyHero(snapshot: duty, onOpenRoster: widget.onOpenRoster),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: _monthPageHeight,
+                  child:
+                      monthController == null
+                          ? const SizedBox.shrink()
+                          : ScrollConfiguration(
+                            // PageView normally ignores mouse drags on desktop
+                            // and web. Enable them so the browser preview gets
+                            // the same direct, follow-the-pointer feel as touch.
+                            behavior: ScrollConfiguration.of(context).copyWith(
+                              dragDevices: const <PointerDeviceKind>{
+                                PointerDeviceKind.touch,
+                                PointerDeviceKind.mouse,
+                                PointerDeviceKind.stylus,
+                                PointerDeviceKind.invertedStylus,
+                                PointerDeviceKind.trackpad,
+                              },
+                            ),
+                            child: PageView.builder(
+                              key: const ValueKey<String>('month-pager'),
+                              controller: monthController,
+                              itemCount: _monthPageCount,
+                              physics: const PageScrollPhysics(
+                                parent: ClampingScrollPhysics(),
+                              ),
+                              onPageChanged: _onMonthPageChanged,
+                              itemBuilder: (
+                                BuildContext context,
+                                int pageIndex,
+                              ) {
+                                final DateTime pageMonth = _monthForPage(
+                                  pageIndex,
+                                );
+                                return _MonthPage(
+                                  data: data,
+                                  month: pageMonth,
+                                  selectedDate: _selectedDate,
+                                  today: dateOnly(_now),
+                                  quickMode: _quickMode,
+                                  onToggleQuick: () => _toggleQuickMode(data),
+                                  onPrevious: () => _moveMonth(-1),
+                                  onNext: () => _moveMonth(1),
+                                  onToday: _goToday,
+                                  onSelect: (DateTime date) {
+                                    _selectDate(controller, date, pageMonth);
+                                  },
+                                );
+                              },
+                            ),
+                          ),
+                ),
+                const SizedBox(height: 8),
+                _SelectedDayCard(
+                  data: data,
+                  date: _selectedDate,
+                  today: dateOnly(_now),
+                  onEdit: () => _editDate(controller, _selectedDate),
+                ),
+              ],
             ),
           ),
         ),
@@ -321,6 +445,73 @@ class _CalendarScreenState extends State<CalendarScreen> {
               );
             },
           ),
+      ],
+    );
+  }
+}
+
+class _MonthPage extends StatelessWidget {
+  const _MonthPage({
+    required this.data,
+    required this.month,
+    required this.selectedDate,
+    required this.today,
+    required this.quickMode,
+    required this.onToggleQuick,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onToday,
+    required this.onSelect,
+  });
+
+  final AppData data;
+  final DateTime month;
+  final DateTime selectedDate;
+  final DateTime today;
+  final bool quickMode;
+  final VoidCallback onToggleQuick;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onToday;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final PeriodStats stats = StatisticsEngine.forMonth(
+      data,
+      month.year,
+      month.month,
+    );
+    return Column(
+      key: ValueKey<String>(
+        'month-view-${month.year}-${twoDigits(month.month)}',
+      ),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _MonthHeading(
+          month: month,
+          workDays: stats.workDayCount,
+          workMinutes: stats.workMinutes,
+          isCurrentMonth: isSameMonth(month, today),
+          quickMode: quickMode,
+          onToggleQuick: onToggleQuick,
+          onPrevious: onPrevious,
+          onNext: onNext,
+          onToday: onToday,
+        ),
+        const SizedBox(height: 15),
+        const _WeekdayHeader(),
+        const SizedBox(height: 7),
+        _MonthGrid(
+          data: data,
+          visibleMonth: month,
+          selectedDate: selectedDate,
+          today: today,
+          onSelect: onSelect,
+        ),
+        const SizedBox(height: 12),
+        _ShiftLegend(shifts: data.shifts),
       ],
     );
   }
@@ -1087,49 +1278,62 @@ class _MonthHeading extends StatelessWidget {
       children: <Widget>[
         Expanded(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 7,
-                runSpacing: 4,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${month.year}年 ${month.month}月',
+                  style: theme.textTheme.headlineMedium?.copyWith(fontSize: 25),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Row(
                 children: <Widget>[
-                  Text(
-                    '${month.year}年 ${month.month}月',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontSize: 25,
+                  Flexible(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.inkSoft,
+                      ),
                     ),
                   ),
-                  if (!isCurrentMonth)
-                    GestureDetector(
-                      onTap: onToday,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.terraSoft,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          '回到今天',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: AppColors.danger,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
+                  if (!isCurrentMonth) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Semantics(
+                      key: ValueKey<String>(
+                        'go-today-${month.year}-${month.month}',
+                      ),
+                      button: true,
+                      label: '回到今天',
+                      child: GestureDetector(
+                        onTap: onToday,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.terraSoft,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            '回到今天',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: AppColors.danger,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
                     ),
+                  ],
                 ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                summary,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.inkSoft,
-                ),
               ),
             ],
           ),
@@ -1271,10 +1475,11 @@ class _MonthGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int days = daysInMonth(visibleMonth.year, visibleMonth.month);
     final int leading =
         DateTime(visibleMonth.year, visibleMonth.month, 1).weekday - 1;
-    final int cellCount = ((leading + days + 6) ~/ 7) * 7;
+    // Always render six weeks so every page has identical geometry while
+    // swiping; this avoids height jumps between five- and six-week months.
+    const int cellCount = 42;
     final List<Widget> cells = <Widget>[];
     for (var index = 0; index < cellCount; index++) {
       final DateTime date = DateTime(

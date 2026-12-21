@@ -48,6 +48,7 @@ ThemeData buildAppTheme() {
 
   final ThemeData base = ThemeData(
     useMaterial3: true,
+    fontFamily: 'NotoSansSC',
     colorScheme: scheme,
     scaffoldBackgroundColor: AppColors.paper,
     splashFactory: InkSparkle.splashFactory,
