@@ -1892,8 +1892,8 @@ class _AlmanacCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   info.officialDataAvailable
-                      ? '内置法定节假日安排截至 2027 年；传统黄历仅供民俗文化参考。'
-                      : '${date.year} 年法定节假日安排尚未内置；农历与传统黄历仅供民俗文化参考。',
+                      ? '历法来源：开源 lunar 1.8.0；法定节假日与调休内置至 2027 年，黄历仅供民俗文化参考。'
+                      : '历法来源：开源 lunar 1.8.0；${date.year} 年节假日安排尚未随库更新，黄历仅供民俗文化参考。',
                   key: const ValueKey<String>('almanac-note'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AppColors.inkFaint,

@@ -97,7 +97,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('day-2026-12-20')),
-        matching: find.text('白 12h'),
+        matching: find.text('白班'),
       ),
       findsOneWidget,
     );
@@ -385,7 +385,7 @@ void main() {
     );
     expect(tester.getSize(chipFinder).height, lessThan(24));
     expect(
-      find.descendant(of: chipFinder, matching: find.text('白 12h')),
+      find.descendant(of: chipFinder, matching: find.text('白班')),
       findsOneWidget,
     );
     // Dec 21 2026 is 冬月十三; rest uses its own compact chip too.
@@ -399,7 +399,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('shift-chip-2026-12-24')),
-        matching: find.text('休'),
+        matching: find.text('休息'),
       ),
       findsOneWidget,
     );

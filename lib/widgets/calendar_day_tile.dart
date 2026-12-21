@@ -24,22 +24,11 @@ class CalendarDayTile extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
 
-  String _shiftChipLabel(ShiftType shift) {
-    if (shift.isOff) return shift.shortLabel;
-    if (shift.shortLabel.runes.length > 1) return shift.shortLabel;
-    final String hours =
-        shift.workMinutes % 60 == 0
-            ? '${shift.workMinutes ~/ 60}'
-            : (shift.workMinutes / 60).toStringAsFixed(1);
-    return '${shift.shortLabel} ${hours}h';
-  }
-
   @override
   Widget build(BuildContext context) {
     final ChineseDayInfo info = ChineseAlmanac.forDate(date);
     final ShiftType? activeShift = shift;
     final bool hasShift = activeShift != null;
-    final bool off = activeShift?.isOff ?? false;
     final String keyDate = dateKey(date);
     final Color? badgeColor =
         info.isMakeupWorkday
@@ -186,8 +175,8 @@ class CalendarDayTile extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           child: Container(
                             key: ValueKey<String>('shift-chip-$keyDate'),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: off ? 5 : 4,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
@@ -195,13 +184,13 @@ class CalendarDayTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Text(
-                              _shiftChipLabel(activeShift),
+                              activeShift.name,
                               maxLines: 1,
                               style: TextStyle(
                                 color: chipForeground,
-                                fontSize: off ? 10.5 : 8.8,
+                                fontSize: 10.5,
                                 height: 1.05,
-                                letterSpacing: off ? 0 : -0.1,
+                                letterSpacing: 0,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
