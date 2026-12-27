@@ -6,9 +6,9 @@
 
 > 把日子，排成自己喜欢的节奏。
 
-**班刻**是一款原创、离线优先的开源轮班日历。选一套轮班模板，它会自动铺好班表；临时改班、快速排班、工时统计、农历节假日和到岗通知都在一个应用里。支持 Flutter Web 与 Android，应用本身不需要账号、订阅或广告。
+**班刻**是一款原创、离线优先的开源轮班日历。选一套自己创建的轮班模板，它会自动铺好班表；临时改班、快速排班、工时统计、农历节假日、当天备忘和到岗通知都在一个应用里。支持 Flutter Web 与 Android，应用本身不需要账号、订阅或广告。当前版本：**v1.1.0**。
 
-![班刻 Web 版月历](docs/screenshots/web_preview.png)
+![班刻 v1.1.0 Web 版：今日黄历主卡、月历与悬浮导航](docs/screenshots/calendar_v1.1.0.png)
 
 ## 主要功能
 
@@ -20,19 +20,15 @@
 - **工时统计**：月度工时、夜班、加班与每日分布。
 - **Android 原生卡片**：默认 4×3，可放大到 4×4；显示今日班次与倒计时、完整的本周和下周排班，以及当天备忘。
 
-| 新建班次 | 下周日历与节假日 |
+| 当日黄历与底部倒计时 | Android 桌面卡片（4×4，含当日备忘） |
 | --- | --- |
-| ![新建班次](docs/screenshots/web_shift_editor.png) | ![节假日与农历](docs/screenshots/web_lunar_holidays.png) |
-
-| 当日黄历 | Android 桌面卡片 |
-| --- | --- |
-| ![当日黄历](docs/screenshots/web_almanac.png) | ![Android 卡片](docs/screenshots/android_widget_closeup.png) |
+| ![当日黄历与底部倒计时](docs/screenshots/calendar_details_v1.1.0.png) | ![Android 卡片](docs/screenshots/android_widget_closeup.png) |
 
 ## 下载
 
 - **[GitHub Releases](https://github.com/kkkknn/banlv-calendar/releases)**：APK 与 Web 静态包。
-- **Android**：`banlv-1.0.0-arm64-release.apk`，约 38.8 MB，arm64-v8a，最低 Android 8.0。使用本地 Android Debug 证书签名，安装时按系统提示允许「安装未知应用」。
-- **Web**：`banlv-1.0.0-web-release.zip`，解压后用任意静态文件服务器托管。
+- **Android**：`banlv-1.1.0-arm64-release.apk`，约 38.8 MB，arm64-v8a，最低 Android 8.0。使用本地 Android Debug 证书签名，安装时按系统提示允许「安装未知应用」。
+- **Web**：`banlv-1.1.0-web-release.zip`，解压后用任意静态文件服务器托管。
 
 ## 本地运行
 
