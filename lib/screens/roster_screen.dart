@@ -99,7 +99,7 @@ class RosterScreen extends StatelessWidget {
     if (!removed) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('正在使用或内置的模板不能删除。')));
+      ).showSnackBar(const SnackBar(content: Text('正在使用中的模板不能删除。')));
     }
   }
 
@@ -121,6 +121,10 @@ class RosterScreen extends StatelessWidget {
               data: data,
               onAdjust: () => _apply(context, controller, data.activeTemplate!),
             )
+          else if (data.templates.isEmpty)
+            _EmptyRosterCard(
+              onCreate: () => _editTemplate(context, controller, null),
+            )
           else
             _NoActiveRosterCard(
               onChoose: () {
@@ -132,7 +136,10 @@ class RosterScreen extends StatelessWidget {
           const SizedBox(height: 25),
           SectionHeading(
             title: '轮班模板',
-            caption: '选一套直接铺班，或按自己的节奏新建。',
+            caption:
+                data.templates.isEmpty
+                    ? '还没有模板，创建你的第一套轮班节奏。'
+                    : '选一套直接铺班，或按自己的节奏新建。',
             trailing: TextButton.icon(
               key: const ValueKey<String>('new-template-button'),
               onPressed: () => _editTemplate(context, controller, null),
@@ -153,7 +160,7 @@ class RosterScreen extends StatelessWidget {
                 onApply: () => _apply(context, controller, template),
                 onEdit: () => _editTemplate(context, controller, template),
                 onDelete:
-                    template.builtIn || active
+                    active
                         ? null
                         : () => _deleteTemplate(context, controller, template),
               ),
@@ -195,6 +202,63 @@ class RosterScreen extends StatelessWidget {
                 const Icon(
                   Icons.chevron_right_rounded,
                   color: AppColors.inkFaint,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyRosterCard extends StatelessWidget {
+  const _EmptyRosterCard({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      color: AppColors.sage,
+      border: false,
+      padding: const EdgeInsets.all(19),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const IconOrb(
+            icon: Icons.event_repeat_rounded,
+            color: AppColors.surface,
+            iconColor: AppColors.forest,
+            size: 46,
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text('还没有轮班模板', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(
+                  '现在不预置模板了。按自己的上下班节奏，新建一套循环。',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.forest,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 11),
+                FilledButton.icon(
+                  key: const ValueKey<String>('create-first-template'),
+                  onPressed: onCreate,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text(
+                    '新建我的第一套模板',
+                    style: TextStyle(fontSize: 13),
+                  ),
                 ),
               ],
             ),

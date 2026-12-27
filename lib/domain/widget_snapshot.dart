@@ -18,6 +18,7 @@ Map<String, dynamic> buildWidgetSnapshot(AppData data, DateTime now) {
   for (int offset = -widgetPastDays; offset <= widgetFutureDays; offset++) {
     final DateTime date = addCalendarDays(today, offset);
     final ShiftType? shift = ScheduleEngine.shiftFor(data, date);
+    final List<DayMemo> memos = data.memosFor(date);
     days.add(<String, dynamic>{
       'date': dateKey(date),
       'name': shift?.name,
@@ -26,6 +27,16 @@ Map<String, dynamic> buildWidgetSnapshot(AppData data, DateTime now) {
       'startMinute': shift?.startMinute,
       'endMinute': shift?.endMinute,
       'isOff': shift?.isOff ?? false,
+      // Sent for every day in the rolling window so the native card can roll
+      // over midnight and still show that day's notes without contacting Dart.
+      'memos': memos
+          .map(
+            (DayMemo memo) => <String, dynamic>{
+              'text': memo.text,
+              'done': memo.done,
+            },
+          )
+          .toList(growable: false),
     });
   }
   return <String, dynamic>{

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
-import '../theme/app_theme.dart';
+import '../widgets/floating_nav_bar.dart';
 import 'calendar_screen.dart';
 import 'roster_screen.dart';
 import 'settings_screen.dart';
@@ -62,51 +62,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ],
         ),
       ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.divider)),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: Color(0x0F233B32),
-              blurRadius: 22,
-              offset: Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: NavigationBar(
-            selectedIndex: _index,
-            onDestinationSelected: _select,
-            destinations: const <NavigationDestination>[
-              NavigationDestination(
-                key: ValueKey<String>('nav-calendar'),
-                icon: Icon(Icons.calendar_month_outlined),
-                selectedIcon: Icon(Icons.calendar_month_rounded),
-                label: '日历',
-              ),
-              NavigationDestination(
-                key: ValueKey<String>('nav-roster'),
-                icon: Icon(Icons.event_repeat_outlined),
-                selectedIcon: Icon(Icons.event_repeat_rounded),
-                label: '轮班',
-              ),
-              NavigationDestination(
-                key: ValueKey<String>('nav-stats'),
-                icon: Icon(Icons.insights_outlined),
-                selectedIcon: Icon(Icons.insights_rounded),
-                label: '统计',
-              ),
-              NavigationDestination(
-                key: ValueKey<String>('nav-settings'),
-                icon: Icon(Icons.tune_outlined),
-                selectedIcon: Icon(Icons.tune_rounded),
-                label: '设置',
-              ),
-            ],
-          ),
-        ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+        child: FloatingNavBar(currentIndex: _index, onSelected: _select),
       ),
     );
   }

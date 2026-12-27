@@ -19,6 +19,11 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /** One precomputed day from Dart. Null [name] means unscheduled. */
+data class WidgetMemo(
+    val text: String,
+    val done: Boolean,
+)
+
 data class WidgetDay(
     val date: LocalDate,
     val name: String?,
@@ -27,6 +32,7 @@ data class WidgetDay(
     val startMinute: Int,
     val endMinute: Int,
     val isOff: Boolean,
+    val memos: List<WidgetMemo> = emptyList(),
 ) {
     val spanMinutes: Int
         get() {
@@ -34,6 +40,17 @@ data class WidgetDay(
             val raw = Math.floorMod(endMinute - startMinute, 1440)
             return if (raw == 0) 1440 else raw
         }
+}
+
+private enum class WidgetLayoutMode {
+    /** Legacy 4×2 instances keep the full two-week grid but omit notes. */
+    COMPACT,
+
+    /** Default 4×3: both weeks plus a compact today-memo panel. */
+    STANDARD,
+
+    /** Taller 4×4+ instances get larger type and more memo lines. */
+    TALL,
 }
 
 /** Private persisted rolling calendar shared by the provider and the app. */
@@ -71,6 +88,17 @@ object BanlvWidgetStore {
                 val shortLabel =
                     if (item.isNull("shortLabel")) null
                     else item.optString("shortLabel").takeIf { it.isNotBlank() }
+                val memos = ArrayList<WidgetMemo>()
+                val memoArray = item.optJSONArray("memos")
+                if (memoArray != null) {
+                    for (memoIndex in 0 until memoArray.length()) {
+                        val memo = memoArray.optJSONObject(memoIndex) ?: continue
+                        val text = memo.optString("text").trim()
+                        if (text.isNotEmpty()) {
+                            memos.add(WidgetMemo(text = text, done = memo.optBoolean("done", false)))
+                        }
+                    }
+                }
                 days.add(
                     WidgetDay(
                         date = date,
@@ -80,6 +108,7 @@ object BanlvWidgetStore {
                         startMinute = item.optInt("startMinute", 0),
                         endMinute = item.optInt("endMinute", 0),
                         isOff = item.optBoolean("isOff", false),
+                        memos = memos,
                     ),
                 )
             }
@@ -152,6 +181,8 @@ class BanlvWidgetProvider : AppWidgetProvider() {
         private const val COLOR_GOLD = 0xFFF4C86A.toInt()
         private const val COLOR_SOFT = 0xFFC7DCCF.toInt()
         private const val COLOR_PAST = 0xFFB5CFC1.toInt()
+        private const val COMPACT_MAX_HEIGHT_DP = 220
+        private const val TALL_MIN_HEIGHT_DP = 330
 
         private val WEEK1_DAY_IDS =
             intArrayOf(
@@ -193,6 +224,21 @@ class BanlvWidgetProvider : AppWidgetProvider() {
                 R.id.widget_week2_chip_5,
                 R.id.widget_week2_chip_6,
             )
+        private val MEMO_LINE_IDS =
+            intArrayOf(
+                R.id.widget_memo_0,
+                R.id.widget_memo_1,
+                R.id.widget_memo_2,
+                R.id.widget_memo_3,
+            )
+
+        private fun layoutMode(heightDp: Int): WidgetLayoutMode =
+            when {
+                heightDp <= 0 -> WidgetLayoutMode.STANDARD
+                heightDp < COMPACT_MAX_HEIGHT_DP -> WidgetLayoutMode.COMPACT
+                heightDp >= TALL_MIN_HEIGHT_DP -> WidgetLayoutMode.TALL
+                else -> WidgetLayoutMode.STANDARD
+            }
 
         fun refreshAll(context: Context) {
             val appContext = context.applicationContext
@@ -205,7 +251,11 @@ class BanlvWidgetProvider : AppWidgetProvider() {
             val days = BanlvWidgetStore.load(appContext)
             val now = LocalDateTime.now()
             for (id in ids) {
-                manager.updateAppWidget(id, render(appContext, days, now))
+                val options = manager.getAppWidgetOptions(id)
+                val heightDp =
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+                val mode = layoutMode(heightDp)
+                manager.updateAppWidget(id, render(appContext, days, now, mode))
             }
         }
 
@@ -305,8 +355,12 @@ class BanlvWidgetProvider : AppWidgetProvider() {
             context: Context,
             days: List<WidgetDay>,
             now: LocalDateTime,
+            mode: WidgetLayoutMode,
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.banlv_widget)
+            val layoutId =
+                if (mode == WidgetLayoutMode.COMPACT) R.layout.banlv_widget_compact
+                else R.layout.banlv_widget
+            val views = RemoteViews(context.packageName, layoutId)
             val byDate = days.associateBy { it.date }
             val today = now.toLocalDate()
             val todayShift = byDate[today]?.takeIf { it.name != null }
@@ -377,8 +431,58 @@ class BanlvWidgetProvider : AppWidgetProvider() {
                 WEEK2_DAY_IDS,
                 WEEK2_CHIP_IDS,
             )
+            if (mode != WidgetLayoutMode.COMPACT) {
+                fillMemos(views, today, byDate, mode)
+            }
             views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent(context))
             return views
+        }
+
+        private fun fillMemos(
+            views: RemoteViews,
+            today: LocalDate,
+            byDate: Map<LocalDate, WidgetDay>,
+            mode: WidgetLayoutMode,
+        ) {
+            val memos = byDate[today]?.memos.orEmpty()
+            val capacity = if (mode == WidgetLayoutMode.TALL) MEMO_LINE_IDS.size else 2
+            views.setTextViewText(
+                R.id.widget_memo_count,
+                if (memos.isEmpty()) "" else "${memos.size} 条",
+            )
+            val overflowing = memos.size > capacity
+            val shown = if (overflowing) capacity - 1 else memos.size
+            for (index in MEMO_LINE_IDS.indices) {
+                val lineId = MEMO_LINE_IDS[index]
+                when {
+                    index < shown -> {
+                        val memo = memos[index]
+                        views.setViewVisibility(lineId, android.view.View.VISIBLE)
+                        views.setTextViewText(
+                            lineId,
+                            (if (memo.done) "✓ " else "• ") + memo.text,
+                        )
+                        views.setTextColor(
+                            lineId,
+                            if (memo.done) COLOR_PAST else COLOR_WHITE_FOREGROUND,
+                        )
+                    }
+                    overflowing && index == capacity - 1 -> {
+                        views.setViewVisibility(lineId, android.view.View.VISIBLE)
+                        views.setTextViewText(
+                            lineId,
+                            "… 还有 ${memos.size - shown} 条备忘",
+                        )
+                        views.setTextColor(lineId, COLOR_SOFT)
+                    }
+                    memos.isEmpty() && index == 0 -> {
+                        views.setViewVisibility(lineId, android.view.View.VISIBLE)
+                        views.setTextViewText(lineId, "今天还没有备忘 · 点开班刻记一条")
+                        views.setTextColor(lineId, COLOR_SOFT)
+                    }
+                    else -> views.setViewVisibility(lineId, android.view.View.GONE)
+                }
+            }
         }
 
         private fun fillWeek(

@@ -264,11 +264,48 @@ class AppSettings {
   }
 }
 
+/// A lightweight checkbox note attached to one calendar date.
+class DayMemo {
+  const DayMemo({
+    required this.id,
+    required this.text,
+    required this.createdAtMs,
+    this.done = false,
+  });
+
+  final String id;
+  final String text;
+  final int createdAtMs;
+  final bool done;
+
+  DayMemo copyWith({String? text, bool? done}) => DayMemo(
+    id: id,
+    text: text ?? this.text,
+    createdAtMs: createdAtMs,
+    done: done ?? this.done,
+  );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'text': text,
+    'createdAtMs': createdAtMs,
+    'done': done,
+  };
+
+  factory DayMemo.fromJson(Map<String, dynamic> json) => DayMemo(
+    id: json['id'] as String,
+    text: json['text'] as String,
+    createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+    done: json['done'] as bool? ?? false,
+  );
+}
+
 class AppData {
   const AppData({
     required this.shifts,
     required this.templates,
     required this.overrides,
+    this.memos = const <String, List<DayMemo>>{},
     this.activeTemplateId,
     this.anchorDate,
     this.settings = const AppSettings(),
@@ -281,6 +318,9 @@ class AppData {
 
   /// A key present with a null value means “explicitly no shift”.
   final Map<String, String?> overrides;
+
+  /// Per-date notes keyed by `YYYY-MM-DD`. Missing keys mean no notes.
+  final Map<String, List<DayMemo>> memos;
   final String? activeTemplateId;
   final String? anchorDate;
   final AppSettings settings;
@@ -314,10 +354,14 @@ class AppData {
   List<ShiftType> get offShifts =>
       shifts.where((s) => s.isOff).toList(growable: false);
 
+  List<DayMemo> memosFor(DateTime date) =>
+      memos[dateKey(date)] ?? const <DayMemo>[];
+
   AppData copyWith({
     List<ShiftType>? shifts,
     List<RotationTemplate>? templates,
     Map<String, String?>? overrides,
+    Map<String, List<DayMemo>>? memos,
     Object? activeTemplateId = _unset,
     Object? anchorDate = _unset,
     AppSettings? settings,
@@ -326,6 +370,7 @@ class AppData {
       shifts: shifts ?? this.shifts,
       templates: templates ?? this.templates,
       overrides: overrides ?? this.overrides,
+      memos: memos ?? this.memos,
       activeTemplateId:
           identical(activeTemplateId, _unset)
               ? this.activeTemplateId
@@ -343,6 +388,12 @@ class AppData {
     'shifts': shifts.map((s) => s.toJson()).toList(),
     'templates': templates.map((t) => t.toJson()).toList(),
     'overrides': overrides,
+    'memos': memos.map(
+      (String key, List<DayMemo> items) => MapEntry<String, dynamic>(
+        key,
+        items.map((DayMemo memo) => memo.toJson()).toList(),
+      ),
+    ),
     'activeTemplateId': activeTemplateId,
     'anchorDate': anchorDate,
     'settings': settings.toJson(),
@@ -351,6 +402,7 @@ class AppData {
   factory AppData.fromJson(Map<String, dynamic> json) {
     final rawOverrides =
         json['overrides'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    final rawMemos = json['memos'] as Map<String, dynamic>? ?? const {};
     return AppData(
       shifts:
           (json['shifts'] as List<dynamic>)
@@ -362,6 +414,17 @@ class AppData {
               .toList(),
       overrides: rawOverrides.map(
         (key, value) => MapEntry(key, value as String?),
+      ),
+      memos: rawMemos.map(
+        (String key, dynamic value) => MapEntry<String, List<DayMemo>>(
+          key,
+          (value as List<dynamic>)
+              .map(
+                (dynamic item) =>
+                    DayMemo.fromJson(item as Map<String, dynamic>),
+              )
+              .toList(),
+        ),
       ),
       activeTemplateId: json['activeTemplateId'] as String?,
       anchorDate: json['anchorDate'] as String?,
@@ -415,34 +478,9 @@ class AppData {
     );
     return const AppData(
       shifts: <ShiftType>[day, night, early, off],
-      templates: <RotationTemplate>[
-        RotationTemplate(
-          id: 'tpl_2d2n2o',
-          name: '白白夜夜休休',
-          sequence: <String>['day', 'day', 'night', 'night', 'off', 'off'],
-          builtIn: true,
-        ),
-        RotationTemplate(
-          id: 'tpl_2on2off',
-          name: '上二休二',
-          sequence: <String>['day', 'day', 'off', 'off'],
-          builtIn: true,
-        ),
-        RotationTemplate(
-          id: 'tpl_5on2off',
-          name: '上五休二',
-          sequence: <String>[
-            'early',
-            'early',
-            'early',
-            'early',
-            'early',
-            'off',
-            'off',
-          ],
-          builtIn: true,
-        ),
-      ],
+      // Rotation templates start empty. Users create their own rhythm;
+      // defaults only include the basic shift types.
+      templates: <RotationTemplate>[],
       overrides: <String, String?>{},
     );
   }

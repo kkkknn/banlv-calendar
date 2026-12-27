@@ -14,6 +14,7 @@ class CalendarDayTile extends StatelessWidget {
     required this.inMonth,
     required this.isToday,
     required this.isSelected,
+    this.hasMemo = false,
     required this.onTap,
   });
 
@@ -22,6 +23,7 @@ class CalendarDayTile extends StatelessWidget {
   final bool inMonth;
   final bool isToday;
   final bool isSelected;
+  final bool hasMemo;
   final VoidCallback onTap;
 
   @override
@@ -59,7 +61,7 @@ class CalendarDayTile extends StatelessWidget {
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       height: 68,
-      padding: const EdgeInsets.fromLTRB(3, 5, 3, 5),
+      padding: const EdgeInsets.fromLTRB(2, 5, 2, 5),
       decoration: BoxDecoration(
         // Constant neutral paper for every in-month day, regardless of shift.
         color:
@@ -94,30 +96,66 @@ class CalendarDayTile extends StatelessWidget {
               height: 20,
               child: Row(
                 children: <Widget>[
-                  Container(
-                    width: 18,
-                    height: 18,
-                    alignment: Alignment.center,
-                    decoration:
-                        isToday
-                            ? const BoxDecoration(
-                              color: AppColors.forest,
-                              shape: BoxShape.circle,
-                            )
-                            : null,
-                    child: Text(
-                      '${date.day}',
-                      style: tabularStyle(
-                        const TextStyle(
-                          fontSize: 13.5,
-                          height: 1.12,
-                          fontWeight: FontWeight.w700,
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      Container(
+                        width: 20,
+                        height: 20,
+                        alignment: Alignment.center,
+                        decoration:
+                            isToday
+                                ? const BoxDecoration(
+                                  color: AppColors.forest,
+                                  shape: BoxShape.circle,
+                                )
+                                : null,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${date.day}',
+                            key: ValueKey<String>('day-number-$keyDate'),
+                            maxLines: 1,
+                            style: tabularStyle(
+                              const TextStyle(
+                                fontSize: 13.5,
+                                height: 1.12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ).copyWith(
+                              color: dateColor,
+                              fontWeight:
+                                  isToday ? FontWeight.w800 : FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ).copyWith(
-                        color: dateColor,
-                        fontWeight: isToday ? FontWeight.w800 : FontWeight.w700,
                       ),
-                    ),
+                      if (hasMemo)
+                        Positioned(
+                          right: -3,
+                          top: -3,
+                          child: Container(
+                            key: ValueKey<String>('memo-dot-$keyDate'),
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF2A51F),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.surface,
+                                width: 1.3,
+                              ),
+                              boxShadow: const <BoxShadow>[
+                                BoxShadow(
+                                  color: Color(0x55D48110),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const Spacer(),
                   if (info.statusBadge != null)
@@ -215,7 +253,8 @@ class CalendarDayTile extends StatelessWidget {
       excludeSemantics: true,
       label:
           '${date.month}月${date.day}日 农历${info.lunarMonthDay}$holidayDescription '
-          '${shift?.name ?? (inMonth ? '未排班' : '')}${isToday ? ' 今天' : ''}',
+          '${shift?.name ?? (inMonth ? '未排班' : '')}${isToday ? ' 今天' : ''}'
+          '${hasMemo ? ' 有备忘' : ''}',
       child: tile,
     );
     return GestureDetector(

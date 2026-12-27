@@ -2,13 +2,14 @@ import 'package:banlv_calendar/domain/reminder_planner.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fixtures.dart';
+
 void main() {
-  AppData rotation({String anchor = '2026-12-20'}) =>
-      AppData.defaults().copyWith(
-        activeTemplateId: 'tpl_2d2n2o',
-        anchorDate: anchor,
-        overrides: <String, String?>{},
-      );
+  AppData rotation({String anchor = '2026-12-20'}) => seededTestData().copyWith(
+    activeTemplateId: 'tpl_2d2n2o',
+    anchorDate: anchor,
+    overrides: <String, String?>{},
+  );
 
   test('按班次提前量生成下一次提醒与本地化正文', () {
     final List<PlannedReminder> plan = ReminderPlanner.upcoming(

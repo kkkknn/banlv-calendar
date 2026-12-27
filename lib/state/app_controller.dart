@@ -30,6 +30,7 @@ class AppController extends ChangeNotifier {
   ReminderStatus reminderStatus = ReminderStatus.unsupported;
   bool loaded = false;
   bool reminderSyncFailed = false;
+  int _memoSequence = 0;
 
   DateTime get now => _clock();
 
@@ -41,7 +42,11 @@ class AppController extends ChangeNotifier {
     await Future.wait<void>(<Future<void>>[syncHomeWidget(), syncReminders()]);
   }
 
-  Future<void> _commit(AppData next) async {
+  Future<void> _commit(
+    AppData next, {
+    bool syncSchedule = true,
+    bool syncWidget = true,
+  }) async {
     data = next;
     notifyListeners();
     try {
@@ -50,7 +55,59 @@ class AppController extends ChangeNotifier {
       debugPrint('班刻：保存失败（$error）');
     }
     // Reminder plan and home-widget snapshot are independent native stores.
-    await Future.wait<void>(<Future<void>>[syncReminders(), syncHomeWidget()]);
+    // A memo edit only needs to refresh the widget (so its 当日备忘 stays
+    // current); it does not rebuild or re-arm the notification plan.
+    await Future.wait<void>(<Future<void>>[
+      if (syncSchedule) syncReminders(),
+      if (syncWidget) syncHomeWidget(),
+    ]);
+  }
+
+  Future<void> addMemo(DateTime date, String text) async {
+    final String trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final String key = dateKey(date);
+    final DayMemo memo = DayMemo(
+      id: 'memo_${_clock().microsecondsSinceEpoch}_${_memoSequence++}',
+      text: trimmed,
+      createdAtMs: _clock().millisecondsSinceEpoch,
+    );
+    final Map<String, List<DayMemo>> next = Map<String, List<DayMemo>>.from(
+      data.memos,
+    );
+    next[key] = <DayMemo>[...?next[key], memo];
+    await _commit(data.copyWith(memos: next), syncSchedule: false);
+  }
+
+  Future<void> setMemoDone(DateTime date, String id, bool done) async {
+    final String key = dateKey(date);
+    final List<DayMemo>? current = data.memos[key];
+    if (current == null) return;
+    final Map<String, List<DayMemo>> next = Map<String, List<DayMemo>>.from(
+      data.memos,
+    );
+    next[key] = current
+        .map((DayMemo memo) => memo.id == id ? memo.copyWith(done: done) : memo)
+        .toList(growable: false);
+    await _commit(data.copyWith(memos: next), syncSchedule: false);
+  }
+
+  Future<void> removeMemo(DateTime date, String id) async {
+    final String key = dateKey(date);
+    final List<DayMemo>? current = data.memos[key];
+    if (current == null) return;
+    final List<DayMemo> remaining = current
+        .where((DayMemo memo) => memo.id != id)
+        .toList(growable: false);
+    final Map<String, List<DayMemo>> next = Map<String, List<DayMemo>>.from(
+      data.memos,
+    );
+    if (remaining.isEmpty) {
+      next.remove(key);
+    } else {
+      next[key] = remaining;
+    }
+    await _commit(data.copyWith(memos: next), syncSchedule: false);
   }
 
   /// Pushes a precomputed rolling calendar to Android's native AppWidget.
@@ -158,7 +215,7 @@ class AppController extends ChangeNotifier {
   Future<bool> deleteTemplate(String id) async {
     final target = data.templateById(id);
     if (target == null) return true;
-    if (target.builtIn || data.activeTemplateId == id) return false;
+    if (data.activeTemplateId == id) return false;
     await _commit(
       data.copyWith(
         templates: data.templates.where((t) => t.id != id).toList(),

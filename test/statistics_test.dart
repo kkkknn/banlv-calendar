@@ -2,6 +2,8 @@ import 'package:banlv_calendar/domain/statistics.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fixtures.dart';
+
 void main() {
   const ShiftType day = ShiftType(
     id: 'day',
@@ -34,7 +36,7 @@ void main() {
     AppSettings settings = const AppSettings(),
     Map<String, String?> overrides = const <String, String?>{},
   }) {
-    return AppData.defaults().copyWith(
+    return seededTestData().copyWith(
       activeTemplateId: 'tpl_2d2n2o',
       anchorDate: anchor,
       overrides: overrides,
@@ -206,7 +208,7 @@ void main() {
     });
 
     test('整点跨月夜班按开始日期归入月份', () {
-      final AppData d = AppData.defaults().copyWith(
+      final AppData d = seededTestData().copyWith(
         activeTemplateId: 'tpl_2d2n2o',
         anchorDate: '2026-04-29',
       );

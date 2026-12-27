@@ -10,6 +10,7 @@ import '../models/models.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import '../theme/app_theme.dart';
+import '../widgets/almanac_hero.dart';
 import '../widgets/common.dart';
 import '../widgets/calendar_day_tile.dart';
 import '../widgets/almanac_card.dart';
@@ -20,7 +21,7 @@ const String _restoreBrush = '__restore_template__';
 const int _firstMonthYear = 2000;
 const int _monthPageCount = 2400;
 const Duration _monthSlideDuration = Duration(milliseconds: 420);
-const double _monthPageHeight = 562;
+const double _monthPageHeight = 580;
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.onOpenRoster});
@@ -337,7 +338,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget build(BuildContext context) {
     final AppController controller = AppScope.of(context);
     final AppData data = controller.data;
-    final DutySnapshot duty = ScheduleEngine.nextShift(data, _now);
     final String? brushId =
         _quickBrushId == _restoreBrush || data.shiftById(_quickBrushId) != null
             ? _quickBrushId
@@ -359,11 +359,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     _TodayChip(now: _now),
                   ],
                 ),
-                const SizedBox(height: 18),
-                if (!data.hasActiveSchedule && data.overrides.isEmpty)
-                  _WelcomeHero(onOpenRoster: widget.onOpenRoster)
-                else
-                  _DutyHero(snapshot: duty, onOpenRoster: widget.onOpenRoster),
+                const SizedBox(height: 14),
+                AlmanacHero(
+                  date: _now,
+                  hasActiveSchedule: data.hasActiveSchedule,
+                  onOpenRoster: widget.onOpenRoster,
+                ),
                 const SizedBox(height: 24),
                 SizedBox(
                   height: _monthPageHeight,
@@ -386,6 +387,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             child: PageView.builder(
                               key: const ValueKey<String>('month-pager'),
                               controller: monthController,
+                              scrollDirection: Axis.horizontal,
                               itemCount: _monthPageCount,
                               physics: const PageScrollPhysics(
                                 parent: ClampingScrollPhysics(),
@@ -425,6 +427,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 ),
                 const SizedBox(height: 12),
                 AlmanacCard(date: _selectedDate),
+                if (data.hasActiveSchedule || data.overrides.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _DutyFooter(
+                    snapshot: ScheduleEngine.nextShift(data, _now),
+                    onOpenRoster: widget.onOpenRoster,
+                  ),
+                ],
               ],
             ),
           ),
@@ -828,425 +837,6 @@ class _TodayChip extends StatelessWidget {
   }
 }
 
-class _WelcomeHero extends StatelessWidget {
-  const _WelcomeHero({required this.onOpenRoster});
-
-  final VoidCallback onOpenRoster;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFF24584C), AppColors.forestDark],
-        ),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x30204C41),
-            blurRadius: 28,
-            offset: Offset(0, 14),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: Stack(
-          children: <Widget>[
-            const Positioned.fill(
-              child: CustomPaint(painter: _HeroDecorPainter()),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.11),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          '你的第一张轮班表',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: AppColors.white,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      const BrandMark(size: 48, light: true),
-                    ],
-                  ),
-                  const SizedBox(height: 15),
-                  Text(
-                    '把日子，排成\n自己喜欢的节奏。',
-                    style: theme.textTheme.headlineLarge?.copyWith(
-                      color: AppColors.white,
-                      fontSize: 29,
-                      height: 1.22,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-                  Text(
-                    '选一套模板和开始日期，日历会自动铺好班次；临时改班也只需点一下。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.white.withValues(alpha: 0.74),
-                      height: 1.55,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    key: const ValueKey<String>('empty-start-button'),
-                    onPressed: onOpenRoster,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.amber,
-                      foregroundColor: AppColors.ink,
-                      minimumSize: const Size(0, 48),
-                    ),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: const Text('去排一套轮班'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DutyHero extends StatelessWidget {
-  const _DutyHero({required this.snapshot, required this.onOpenRoster});
-
-  final DutySnapshot snapshot;
-  final VoidCallback onOpenRoster;
-
-  String _formatCountdown(Duration duration) {
-    final int days = duration.inDays;
-    final int hours = duration.inHours % 24;
-    final int minutes = duration.inMinutes % 60;
-    final int seconds = duration.inSeconds % 60;
-    final String clock =
-        '${twoDigits(hours)}:${twoDigits(minutes)}:${twoDigits(seconds)}';
-    return days > 0 ? '$days天 $clock' : clock;
-  }
-
-  String _targetDateLabel(DateTime date) {
-    final int offset = calendarDaysBetween(snapshot.today, date);
-    if (offset == 0) return '今天';
-    if (offset == 1) return '明天';
-    if (offset == 2) return '后天';
-    return '${date.month}月${date.day}日 · ${shiftDayLabel(date.weekday)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final DutyPhase phase = snapshot.phase;
-    final bool working = snapshot.isWorking;
-    final ShiftType? target =
-        working ? snapshot.activeShift : snapshot.nextShift;
-    final DateTime? targetDay = working ? snapshot.activeDay : snapshot.nextDay;
-    final bool resting = phase == DutyPhase.restingToday;
-    final String status;
-    final String countdownCaption;
-    switch (phase) {
-      case DutyPhase.working:
-        status = '正在当班';
-        countdownCaption = '距下班';
-      case DutyPhase.upcomingToday:
-        status = resting ? '今天休息' : '今天有班';
-        countdownCaption = '距上班';
-      case DutyPhase.restingToday:
-        status = '今天休息';
-        countdownCaption = target == null ? '暂无后续班次' : '距下一班';
-      case DutyPhase.betweenShifts:
-        status = '今日已下班';
-        countdownCaption = '距下一班';
-      case DutyPhase.unscheduled:
-        status = snapshot.nextShift != null ? '排班尚未开始' : '还没有班表';
-        countdownCaption = snapshot.nextShift != null ? '距首班' : '距上班';
-    }
-
-    final String countdown =
-        target == null ? '休息中' : _formatCountdown(snapshot.countdown);
-    final bool longCountdown = snapshot.countdown.inDays > 0;
-    final String shiftContext =
-        target == null
-            ? '当前没有更晚的班次'
-            : '${_targetDateLabel(targetDay!)} · ${target.name} ${target.timeRange}';
-
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFF24584C), AppColors.forestDark],
-        ),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x32204C41),
-            blurRadius: 28,
-            offset: Offset(0, 14),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: Stack(
-          children: <Widget>[
-            const Positioned.fill(
-              child: CustomPaint(painter: _HeroDecorPainter()),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.11),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color:
-                                    working ? AppColors.terra : AppColors.amber,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              status,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: AppColors.white,
-                                letterSpacing: 0.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      if (resting)
-                        const _RestDoodle()
-                      else
-                        TextButton.icon(
-                          onPressed: onOpenRoster,
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.white.withValues(
-                              alpha: 0.8,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 5,
-                            ),
-                            minimumSize: const Size(0, 32),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          icon: const Icon(Icons.tune_rounded, size: 15),
-                          label: const Text(
-                            '看轮班',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    countdownCaption,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.white.withValues(alpha: 0.68),
-                      letterSpacing: 0.7,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      countdown,
-                      key: const ValueKey<String>('duty-countdown'),
-                      style: tabularStyle(
-                        theme.textTheme.displayMedium,
-                      ).copyWith(
-                        color: AppColors.white,
-                        fontSize: longCountdown || target == null ? 32 : 42,
-                        letterSpacing: longCountdown ? -0.6 : 0.4,
-                        fontWeight: FontWeight.w700,
-                        height: 1.22,
-                      ),
-                    ),
-                  ),
-                  if (working) ...<Widget>[
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: snapshot.remainingPercent / 100,
-                        minHeight: 5,
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        color: AppColors.amber,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 13),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.075),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        if (target != null) ...<Widget>[
-                          ShiftGlyph(shift: target, size: 36),
-                          const SizedBox(width: 10),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                target == null ? '给自己留一点空白' : target.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  color: AppColors.white,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                shiftContext,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: AppColors.white.withValues(
-                                    alpha: 0.67,
-                                  ),
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (working && target != null)
-                          Text(
-                            '至 ${formatClockMinute(target.endMinute)}',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: AppColors.amber,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RestDoodle extends StatelessWidget {
-  const _RestDoodle();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const Icon(Icons.wb_sunny_outlined, size: 18, color: AppColors.amber),
-        const SizedBox(width: 5),
-        Text(
-          '慢下来，也很好',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: AppColors.white.withValues(alpha: 0.7),
-            fontSize: 11.5,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _HeroDecorPainter extends CustomPainter {
-  const _HeroDecorPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint line =
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = Colors.white.withValues(alpha: 0.075);
-    canvas.drawCircle(
-      Offset(size.width * 0.91, size.height * 0.04),
-      size.width * 0.35,
-      line,
-    );
-    canvas.drawCircle(
-      Offset(size.width * 0.91, size.height * 0.04),
-      size.width * 0.49,
-      line,
-    );
-    canvas.drawCircle(
-      Offset(size.width * 0.04, size.height * 0.98),
-      size.width * 0.26,
-      line,
-    );
-    final Paint sun = Paint()..color = AppColors.amber.withValues(alpha: 0.62);
-    canvas.drawCircle(Offset(size.width * 0.82, size.height * 0.28), 4.5, sun);
-    final Paint dots = Paint()..color = Colors.white.withValues(alpha: 0.12);
-    for (var row = 0; row < 3; row++) {
-      for (var col = 0; col < 4; col++) {
-        canvas.drawCircle(
-          Offset(size.width - 28 - col * 11, 64 + row * 11),
-          1.35,
-          dots,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _HeroDecorPainter oldDelegate) => false;
-}
-
 class _MonthHeading extends StatelessWidget {
   const _MonthHeading({
     required this.month,
@@ -1273,19 +863,20 @@ class _MonthHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final String summary =
+    final String workSummary =
         workDays == 0
             ? '这个月还是一张白纸'
             : '$workDays 个工作日 · ${formatHours(workMinutes)}';
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final String summary = '$workSummary · 左右滑翻月';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              FittedBox(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -1293,67 +884,66 @@ class _MonthHeading extends StatelessWidget {
                   style: theme.textTheme.headlineMedium?.copyWith(fontSize: 25),
                 ),
               ),
-              const SizedBox(height: 3),
-              Row(
-                children: <Widget>[
-                  Flexible(
+            ),
+            _QuickModeButton(active: quickMode, onTap: onToggleQuick),
+            const SizedBox(width: 7),
+            _RoundArrowButton(
+              icon: Icons.keyboard_arrow_left_rounded,
+              tooltip: '上个月',
+              onTap: onPrevious,
+            ),
+            const SizedBox(width: 7),
+            _RoundArrowButton(
+              icon: Icons.keyboard_arrow_right_rounded,
+              tooltip: '下个月',
+              onTap: onNext,
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                summary,
+                key: const ValueKey<String>('month-work-summary'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.inkSoft,
+                ),
+              ),
+            ),
+            if (!isCurrentMonth) ...<Widget>[
+              const SizedBox(width: 8),
+              Semantics(
+                key: ValueKey<String>('go-today-${month.year}-${month.month}'),
+                button: true,
+                label: '回到今天',
+                child: GestureDetector(
+                  onTap: onToday,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.terraSoft,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
                     child: Text(
-                      summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.inkSoft,
+                      '回到今天',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: AppColors.danger,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  if (!isCurrentMonth) ...<Widget>[
-                    const SizedBox(width: 6),
-                    Semantics(
-                      key: ValueKey<String>(
-                        'go-today-${month.year}-${month.month}',
-                      ),
-                      button: true,
-                      label: '回到今天',
-                      child: GestureDetector(
-                        onTap: onToday,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.terraSoft,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            '回到今天',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: AppColors.danger,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ],
-          ),
-        ),
-        _QuickModeButton(active: quickMode, onTap: onToggleQuick),
-        const SizedBox(width: 7),
-        _RoundArrowButton(
-          icon: Icons.chevron_left_rounded,
-          tooltip: '上个月',
-          onTap: onPrevious,
-        ),
-        const SizedBox(width: 7),
-        _RoundArrowButton(
-          icon: Icons.chevron_right_rounded,
-          tooltip: '下个月',
-          onTap: onNext,
+          ],
         ),
       ],
     );
@@ -1502,6 +1092,7 @@ class _MonthGrid extends StatelessWidget {
               inMonth: inMonth,
               isToday: isSameDate(date, today),
               isSelected: isSameDate(date, selectedDate),
+              hasMemo: inMonth && data.memosFor(date).isNotEmpty,
               onTap: () => onSelect(date),
             ),
           ),
@@ -1697,6 +1288,180 @@ class _SelectedDayCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Low-key shift countdown moved below the calendar details. It stays useful
+/// without competing with today's almanac for attention at the top.
+class _DutyFooter extends StatelessWidget {
+  const _DutyFooter({required this.snapshot, required this.onOpenRoster});
+
+  final DutySnapshot snapshot;
+  final VoidCallback onOpenRoster;
+
+  String _formatCountdown(Duration duration) {
+    final int days = duration.inDays;
+    final int hours = duration.inHours % 24;
+    final int minutes = duration.inMinutes % 60;
+    final int seconds = duration.inSeconds % 60;
+    final String clock =
+        '${twoDigits(hours)}:${twoDigits(minutes)}:${twoDigits(seconds)}';
+    return days > 0 ? '$days天 $clock' : clock;
+  }
+
+  String _targetDateLabel(DateTime date) {
+    final int offset = calendarDaysBetween(snapshot.today, date);
+    if (offset == 0) return '今天';
+    if (offset == 1) return '明天';
+    if (offset == 2) return '后天';
+    if (offset == -1) return '昨天';
+    return '${date.month}月${date.day}日';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DutyPhase phase = snapshot.phase;
+    final bool working = snapshot.isWorking;
+    final ShiftType? target =
+        working ? snapshot.activeShift : snapshot.nextShift;
+    final DateTime? targetDay = working ? snapshot.activeDay : snapshot.nextDay;
+    final String status;
+    final String countdownCaption;
+    switch (phase) {
+      case DutyPhase.working:
+        status = '正在当班';
+        countdownCaption = '距下班';
+      case DutyPhase.upcomingToday:
+        status = '今天有班';
+        countdownCaption = '距上班';
+      case DutyPhase.restingToday:
+        status = '今天休息';
+        countdownCaption = target == null ? '暂无后续班次' : '距下一班';
+      case DutyPhase.betweenShifts:
+        status = '今日已下班';
+        countdownCaption = '距下一班';
+      case DutyPhase.unscheduled:
+        status = snapshot.nextShift != null ? '排班尚未开始' : '还没有班表';
+        countdownCaption = snapshot.nextShift != null ? '距首班' : '距上班';
+    }
+    final String countdown =
+        target == null ? '休息中' : _formatCountdown(snapshot.countdown);
+    final String shiftContext =
+        target == null
+            ? '当前没有更晚的班次'
+            : '${_targetDateLabel(targetDay!)} · ${target.name} ${target.timeRange}';
+    final bool longCountdown = snapshot.countdown.inDays > 0;
+
+    return Material(
+      color: AppColors.surface.withValues(alpha: 0.86),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: Color(0x14233B32)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey<String>('duty-footer'),
+        onTap: onOpenRoster,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(
+            children: <Widget>[
+              if (target != null)
+                ShiftGlyph(shift: target, size: 38)
+              else
+                const IconOrb(
+                  icon: Icons.self_improvement_rounded,
+                  size: 38,
+                  color: Color(0xFFF5E7C6),
+                  iconColor: Color(0xFF805A17),
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: working ? AppColors.terra : AppColors.forest,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            status,
+                            key: const ValueKey<String>('duty-status'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: AppColors.inkSoft,
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      shiftContext,
+                      key: const ValueKey<String>('duty-shift-context'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.ink,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 122),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      countdownCaption,
+                      key: const ValueKey<String>('duty-countdown-label'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.inkSoft,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        countdown,
+                        key: const ValueKey<String>('duty-countdown'),
+                        style: tabularStyle(
+                          theme.textTheme.titleLarge,
+                        ).copyWith(
+                          color: AppColors.forest,
+                          fontSize: longCountdown ? 17 : 22,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

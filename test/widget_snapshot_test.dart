@@ -2,10 +2,12 @@ import 'package:banlv_calendar/domain/widget_snapshot.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fixtures.dart';
+
 void main() {
   group('Android 桌面／侧屏排班卡片快照', () {
     final DateTime now = DateTime(2026, 12, 21, 10, 38, 27);
-    AppData scheduled() => AppData.defaults().copyWith(
+    AppData scheduled() => seededTestData().copyWith(
       activeTemplateId: 'tpl_2d2n2o',
       anchorDate: '2026-12-20',
       overrides: <String, String?>{'2026-12-22': 'off', '2026-12-23': null},
@@ -70,7 +72,7 @@ void main() {
 
     test('周日晚间生成的快照仍包含本周一至下周日全部日期', () {
       final DateTime sunday = DateTime(2026, 12, 27, 23, 59);
-      final AppData everyDayScheduled = AppData.defaults().copyWith(
+      final AppData everyDayScheduled = seededTestData().copyWith(
         activeTemplateId: 'tpl_2d2n2o',
         anchorDate: '2026-12-20',
       );
@@ -92,6 +94,29 @@ void main() {
         expect(item['name'], isNotNull);
         expect(item['colorValue'], isNotNull);
       }
+    });
+
+    test('每一天携带自己的备忘（含完成状态），原生卡片跨午夜也能显示当天内容', () {
+      final AppData data = scheduled().copyWith(
+        memos: const <String, List<DayMemo>>{
+          '2026-12-21': <DayMemo>[
+            DayMemo(id: 'm1', text: '带工牌', createdAtMs: 1),
+            DayMemo(id: 'm2', text: '交班日志', createdAtMs: 2, done: true),
+          ],
+          '2026-12-22': <DayMemo>[
+            DayMemo(id: 'm3', text: '下班取快递', createdAtMs: 3),
+          ],
+        },
+      );
+      final Map<String, dynamic> snapshot = buildWidgetSnapshot(data, now);
+      expect(dayOf(snapshot, '2026-12-21')['memos'], <dynamic>[
+        <String, dynamic>{'text': '带工牌', 'done': false},
+        <String, dynamic>{'text': '交班日志', 'done': true},
+      ]);
+      expect(dayOf(snapshot, '2026-12-22')['memos'], <dynamic>[
+        <String, dynamic>{'text': '下班取快递', 'done': false},
+      ]);
+      expect(dayOf(snapshot, '2026-12-23')['memos'], isEmpty);
     });
   });
 }

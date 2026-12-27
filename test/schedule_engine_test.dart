@@ -2,13 +2,14 @@ import 'package:banlv_calendar/domain/schedule_engine.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fixtures.dart';
+
 void main() {
-  AppData rotation({String anchor = '2026-12-20'}) =>
-      AppData.defaults().copyWith(
-        activeTemplateId: 'tpl_2d2n2o',
-        anchorDate: anchor,
-        overrides: <String, String?>{},
-      );
+  AppData rotation({String anchor = '2026-12-20'}) => seededTestData().copyWith(
+    activeTemplateId: 'tpl_2d2n2o',
+    anchorDate: anchor,
+    overrides: <String, String?>{},
+  );
 
   group('轮班模板解析', () {
     test('白白夜夜休休从开始日期起按六天循环', () {
@@ -48,7 +49,7 @@ void main() {
     });
 
     test('上二休二模板四天循环', () {
-      final AppData data = AppData.defaults().copyWith(
+      final AppData data = seededTestData().copyWith(
         activeTemplateId: 'tpl_2on2off',
         anchorDate: '2026-12-20',
       );

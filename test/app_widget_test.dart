@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:banlv_calendar/app.dart';
+import 'package:banlv_calendar/data/local_store.dart';
 import 'package:banlv_calendar/domain/chinese_almanac.dart';
 import 'package:banlv_calendar/models/models.dart';
 import 'package:banlv_calendar/state/app_controller.dart';
@@ -9,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
+import 'support/fixtures.dart';
 
 DateTime fixedNow() => DateTime(2026, 12, 20, 7);
 
@@ -22,6 +26,7 @@ Future<AppController> pumpApp(
   WidgetTester tester, {
   Size size = const Size(412, 915),
   bool applyTemplate = false,
+  bool seedTemplates = true,
   FakeReminderGateway? gateway,
 }) async {
   tester.view.physicalSize = size;
@@ -32,6 +37,11 @@ Future<AppController> pumpApp(
     reminders: reminders,
     homeWidgets: FakeHomeWidgetGateway(),
   );
+  if (seedTemplates) {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      LocalStore.storageKey: jsonEncode(seededTestData().toJson()),
+    });
+  }
   await controller.initialize();
   if (applyTemplate) {
     await controller.applyTemplate('tpl_2d2n2o', DateTime(2026, 12, 20));
@@ -53,10 +63,39 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  testWidgets('首次打开显示原创引导，选择模板和今天即可自动铺班', (WidgetTester tester) async {
+  testWidgets('首次打开顶部展示今日黄历和排班入口，没有倒计时，选择模板后自动铺班', (WidgetTester tester) async {
     final AppController controller = await pumpApp(tester);
-    expect(find.textContaining('把日子，排成'), findsOneWidget);
-    expect(find.text('去排一套轮班'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('today-almanac-hero')),
+      findsOneWidget,
+    );
+    expect(find.text('今日黄历'), findsOneWidget);
+    expect(find.textContaining('去排一套轮班'), findsOneWidget);
+    final ChineseDayInfo todayInfo = ChineseAlmanac.forDate(fixedNow());
+    expect(
+      find.byKey(const ValueKey<String>('today-lunar-date')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('today-lunar-date')))
+          .data,
+      todayInfo.lunarMonthDay,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('today-ganzhi')))
+          .data,
+      '${todayInfo.yearGanZhi}年 · ${todayInfo.monthGanZhi}月 · ${todayInfo.dayGanZhi}日',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('today-almanac-yi')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('today-almanac-ji')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey<String>('duty-countdown')), findsNothing);
     expect(
       tester
@@ -95,6 +134,28 @@ void main() {
     );
     expect(countdown.data, '01:00:00');
     expect(find.text('今天有班'), findsOneWidget);
+    // Almanac is the hero at the top; countdown now lives below the
+    // selected-day almanac details as a quiet footer.
+    expect(
+      tester
+          .getBottomLeft(
+            find.byKey(const ValueKey<String>('today-almanac-hero')),
+          )
+          .dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey<String>('month-pager'))).dy,
+      ),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey<String>('duty-footer'))).dy,
+      greaterThan(
+        tester
+            .getBottomLeft(
+              find.byKey(const ValueKey<String>('day-almanac-card')),
+            )
+            .dy,
+      ),
+    );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('day-2026-12-20')),
@@ -235,6 +296,10 @@ void main() {
     expect(find.textContaining('已铺 夜班'), findsOneWidget);
 
     // Day 22 is already a template night shift: painting night is a no-op.
+    ScaffoldMessenger.of(
+      tester.element(find.byKey(const ValueKey<String>('day-2026-12-22'))),
+    ).removeCurrentSnackBar();
+    await pumpFrames(tester, 3);
     await tester.tap(find.byKey(const ValueKey<String>('day-2026-12-22')));
     await pumpFrames(tester, 3);
     expect(controller.data.overrides.containsKey('2026-12-22'), isFalse);
@@ -280,11 +345,12 @@ void main() {
     expect(find.byKey(const ValueKey<String>('quick-paint-bar')), findsNothing);
   });
 
-  testWidgets('翻月有方向性滑动动画，鼠标拖动时页面跟随并在松手后吸附', (WidgetTester tester) async {
+  testWidgets('月历左右翻页：下一页从右侧进入，鼠标横向拖动时页面跟随并吸附', (WidgetTester tester) async {
     await pumpApp(tester, applyTemplate: true);
     final PageView pager = tester.widget<PageView>(
       find.byKey(const ValueKey<String>('month-pager')),
     );
+    expect(pager.scrollDirection, Axis.horizontal);
     final PageController pages = pager.controller!;
     final int startPage = pages.page!.round();
     expect(pages.page, closeTo(startPage.toDouble(), 0.001));
@@ -631,6 +697,150 @@ void main() {
     await tester.tap(find.byTooltip('关闭'));
     await pumpFrames(tester);
     expect(find.text('做四休二'), findsOneWidget);
+  });
+
+  testWidgets('底部导航是带留白的悬浮圆角胶囊，不再使用贴底 NavigationBar', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(412, 915));
+    expect(find.byType(NavigationBar), findsNothing);
+    final Finder barFinder = find.byKey(
+      const ValueKey<String>('floating-nav-bar'),
+    );
+    expect(barFinder, findsOneWidget);
+    final Material bar = tester.widget<Material>(barFinder);
+    final RoundedRectangleBorder shape = bar.shape! as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(34));
+    final Rect rect = tester.getRect(barFinder);
+    expect(rect.left, 18);
+    expect(rect.right, 412 - 18);
+    expect(rect.bottom, 915 - 10);
+    expect(rect.height, 62);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('两位日期完整显示且用 FittedBox 缩放，不再把 10 截成 1', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(360, 800));
+    for (final int day in <int>[10, 11, 12, 19, 20, 21, 29, 30, 31]) {
+      final Finder number = find.byKey(
+        ValueKey<String>('day-number-2026-12-$day'),
+      );
+      expect(number, findsOneWidget);
+      expect(tester.widget<Text>(number).data, '$day');
+      final Finder fitted = find.ancestor(
+        of: number,
+        matching: find.byType(FittedBox),
+      );
+      expect(fitted, findsOneWidget);
+      expect(tester.widget<FittedBox>(fitted).fit, BoxFit.scaleDown);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('轮班模板默认空白，首屏提示手动创建并能保存第一套模板', (WidgetTester tester) async {
+    final AppController controller = await pumpApp(
+      tester,
+      seedTemplates: false,
+    );
+    expect(controller.data.templates, isEmpty);
+    await tester.tap(find.byKey(const ValueKey<String>('nav-roster')));
+    await pumpFrames(tester, 3);
+    expect(find.text('还没有轮班模板'), findsOneWidget);
+    expect(find.textContaining('现在不预置模板了'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('create-first-template')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('template-tpl_2d2n2o')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('create-first-template')),
+    );
+    await pumpFrames(tester, 4);
+    expect(find.text('新建模板'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('template-name-field')),
+      '我的四班循环',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('save-template')));
+    await pumpFrames(tester, 8);
+    expect(controller.data.templates, hasLength(1));
+    expect(controller.data.templates.single.name, '我的四班循环');
+    expect(find.textContaining('用《我的四班循环》铺班'), findsOneWidget);
+  });
+
+  testWidgets('日期弹层更紧凑，可直接新增、勾选和删除当天备忘并持久化', (WidgetTester tester) async {
+    final AppController controller = await pumpApp(tester);
+    final Finder editDay = find.byKey(
+      const ValueKey<String>('edit-selected-day'),
+    );
+    await tester.ensureVisible(editDay);
+    await pumpFrames(tester, 2);
+    await tester.tap(editDay);
+    await pumpFrames(tester, 2);
+
+    final Finder surface = find.byKey(
+      const ValueKey<String>('day-sheet-surface'),
+    );
+    expect(surface, findsOneWidget);
+    expect(tester.getSize(surface).height, lessThanOrEqualTo(915 * 0.76));
+    // The four basic shift choices share one row instead of a tall 2×2 grid.
+    for (final String id in <String>['day', 'night', 'early', 'off']) {
+      expect(find.byKey(ValueKey<String>('pick-shift-$id')), findsOneWidget);
+    }
+    expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey<String>('pick-shift-day')))
+          .dy,
+      tester
+          .getTopLeft(find.byKey(const ValueKey<String>('pick-shift-off')))
+          .dy,
+    );
+    expect(find.text('当天备忘'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('memo-empty')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('memo-dot-2026-12-20')),
+      findsNothing,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('memo-input')),
+      '带工牌',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('add-memo')));
+    await pumpFrames(tester, 3);
+    final DateTime date = DateTime(2026, 12, 20);
+    expect(controller.data.memosFor(date), hasLength(1));
+    expect(controller.data.memosFor(date).single.text, '带工牌');
+    expect(find.text('带工牌'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('memo-empty')), findsNothing);
+    final Finder memoDot = find.byKey(
+      const ValueKey<String>('memo-dot-2026-12-20'),
+    );
+    expect(memoDot, findsOneWidget);
+    final Container dot = tester.widget<Container>(memoDot);
+    expect((dot.decoration! as BoxDecoration).color, const Color(0xFFF2A51F));
+    expect((dot.decoration! as BoxDecoration).shape, BoxShape.circle);
+    // Adding a memo leaves the compact sheet open for follow-up editing.
+    expect(surface, findsOneWidget);
+
+    final String id = controller.data.memosFor(date).single.id;
+    await tester.tap(find.byKey(ValueKey<String>('toggle-memo-$id')));
+    await pumpFrames(tester, 3);
+    expect(controller.data.memosFor(date).single.done, isTrue);
+    await tester.tap(find.byKey(ValueKey<String>('delete-memo-$id')));
+    await pumpFrames(tester, 3);
+    expect(controller.data.memosFor(date), isEmpty);
+    expect(find.byKey(const ValueKey<String>('memo-empty')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('memo-dot-2026-12-20')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('360×800 紧凑手机尺寸下四个主页面无布局溢出', (WidgetTester tester) async {
