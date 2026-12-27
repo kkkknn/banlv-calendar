@@ -108,5 +108,38 @@ void main() {
       expect(beyondSnapshot.yearGanZhi, isNotEmpty);
       expect(beyondSnapshot.yi, isNotEmpty);
     });
+
+    test('黄历解析缓存有容量上限，重复访问近期日期直接命中', () {
+      final ChineseDayInfo recent = ChineseAlmanac.forDate(
+        DateTime(2030, 2, 1),
+      );
+      final ChineseDayInfo recentAgain = ChineseAlmanac.forDate(
+        DateTime(2030, 2, 1, 23, 59),
+      );
+      expect(identical(recent, recentAgain), isTrue);
+
+      for (
+        int offset = 0;
+        offset < ChineseAlmanac.cacheCapacity + 40;
+        offset++
+      ) {
+        ChineseAlmanac.forDate(DateTime(2040, 1, 1 + offset));
+      }
+      expect(
+        ChineseAlmanac.cachedDayCount,
+        lessThanOrEqualTo(ChineseAlmanac.cacheCapacity),
+      );
+      // The old entry was evicted and can be rebuilt with identical data.
+      final ChineseDayInfo rebuilt = ChineseAlmanac.forDate(
+        DateTime(2030, 2, 1),
+      );
+      expect(identical(recentAgain, rebuilt), isFalse);
+      expect(rebuilt.lunarMonthDay, recent.lunarMonthDay);
+      expect(rebuilt.dayGanZhi, recent.dayGanZhi);
+      expect(
+        ChineseAlmanac.cachedDayCount,
+        lessThanOrEqualTo(ChineseAlmanac.cacheCapacity),
+      );
+    });
   });
 }

@@ -1,14 +1,19 @@
 ﻿param(
     [int]$Port = 8088,
     [string]$WebHostname = '127.0.0.1',
-    [string]$FlutterPath = 'E:\Code\Flutter\flutter\bin\flutter.bat'
+    [string]$FlutterPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
-if (-not (Test-Path -LiteralPath $FlutterPath)) {
-    throw "找不到 Flutter：$FlutterPath。请传入 -FlutterPath。"
+if (-not $FlutterPath) {
+    $flutterCommand = Get-Command flutter.bat -ErrorAction SilentlyContinue
+    if (-not $flutterCommand) { $flutterCommand = Get-Command flutter -ErrorAction SilentlyContinue }
+    if ($flutterCommand) { $FlutterPath = $flutterCommand.Source }
+}
+if (-not $FlutterPath -or -not (Test-Path -LiteralPath $FlutterPath)) {
+    throw '找不到 Flutter。请先把 Flutter SDK 的 bin 目录加入 PATH，或传入 -FlutterPath <flutter.bat 的完整路径>。'
 }
 
 $occupied = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue

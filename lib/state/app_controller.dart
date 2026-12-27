@@ -38,8 +38,7 @@ class AppController extends ChangeNotifier {
     if (saved != null) data = saved;
     loaded = true;
     notifyListeners();
-    await syncHomeWidget();
-    await syncReminders();
+    await Future.wait<void>(<Future<void>>[syncHomeWidget(), syncReminders()]);
   }
 
   Future<void> _commit(AppData next) async {
@@ -50,8 +49,8 @@ class AppController extends ChangeNotifier {
     } catch (error) {
       debugPrint('班刻：保存失败（$error）');
     }
-    await syncReminders();
-    await syncHomeWidget();
+    // Reminder plan and home-widget snapshot are independent native stores.
+    await Future.wait<void>(<Future<void>>[syncReminders(), syncHomeWidget()]);
   }
 
   /// Pushes a precomputed rolling calendar to Android's native AppWidget.

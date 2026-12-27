@@ -1,8 +1,8 @@
 ﻿param(
-    [string]$PhoneIp = '192.168.1.63',
+    [string]$PhoneIp = '',
     [int]$Port = 0,
     [string]$ApkPath = '',
-    [string]$AdbPath = 'E:\Code\AndroidLibrary\platform-tools\adb.exe',
+    [string]$AdbPath = '',
     [switch]$NoLaunch
 )
 
@@ -20,8 +20,15 @@ if (-not $ApkPath) {
 if (-not $ApkPath -or -not (Test-Path -LiteralPath $ApkPath)) {
     throw '未找到 APK。请先运行 flutter build apk --debug --target-platform android-arm64，或传入 -ApkPath。'
 }
-if (-not (Test-Path -LiteralPath $AdbPath)) {
-    throw "找不到 adb：$AdbPath"
+if (-not $PhoneIp) {
+    throw '请传入手机当前 Wi-Fi IP：-PhoneIp <IP>。可在手机「无线调试」页面查看地址和端口。'
+}
+if (-not $AdbPath) {
+    $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
+    if ($adbCommand) { $AdbPath = $adbCommand.Source }
+}
+if (-not $AdbPath -or -not (Test-Path -LiteralPath $AdbPath)) {
+    throw '找不到 adb。请把 Android SDK platform-tools 加入 PATH，或传入 -AdbPath <adb 的完整路径>。'
 }
 
 $apk = (Resolve-Path -LiteralPath $ApkPath).Path

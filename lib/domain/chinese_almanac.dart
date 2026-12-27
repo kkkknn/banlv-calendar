@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:lunar/lunar.dart';
 
 /// Offline Chinese lunar date, statutory holiday arrangement and almanac data.
@@ -95,7 +97,15 @@ class ChineseAlmanac {
   static const int firstOfficialHolidayYear = 2001;
   static const int latestOfficialHolidayYear = 2027;
 
-  static final Map<String, ChineseDayInfo> _cache = <String, ChineseDayInfo>{};
+  /// Recent days only: swiping through centuries must not retain every parsed
+  /// almanac entry forever. 512 days comfortably covers the visible pages and
+  /// their neighbours while keeping memory bounded.
+  static const int cacheCapacity = 512;
+  static final LinkedHashMap<String, ChineseDayInfo> _cache =
+      LinkedHashMap<String, ChineseDayInfo>();
+
+  /// Visible for diagnostics and regression tests.
+  static int get cachedDayCount => _cache.length;
 
   static String _key(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
@@ -113,7 +123,18 @@ class ChineseAlmanac {
   static ChineseDayInfo forDate(DateTime input) {
     final DateTime date = DateTime(input.year, input.month, input.day);
     final String key = _key(date);
-    return _cache.putIfAbsent(key, () => _build(date));
+    final ChineseDayInfo? cached = _cache.remove(key);
+    if (cached != null) {
+      // Reinsert to mark it as most recently used.
+      _cache[key] = cached;
+      return cached;
+    }
+    final ChineseDayInfo built = _build(date);
+    _cache[key] = built;
+    if (_cache.length > cacheCapacity) {
+      _cache.remove(_cache.keys.first);
+    }
+    return built;
   }
 
   static ChineseDayInfo _build(DateTime date) {

@@ -1,8 +1,7 @@
-gradle-wrapper.jar
+# The Gradle wrapper (jar, scripts, properties) is committed for reproducible
+# builds. Never commit machine-specific paths or signing material below.
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/

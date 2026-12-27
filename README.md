@@ -1,16 +1,21 @@
 # 班刻 · BanKe
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2E7D65.svg)](LICENSE)
+[![Flutter](https://img.shields.io/badge/Flutter-3.29-02569B.svg)](https://flutter.dev)
+
 > 把日子，排成自己喜欢的节奏。
 
-**班刻**是一款原创、离线优先的轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play。当前阶段以 **Flutter Web 浏览器调试版**为主，Android 工程与真机安装记录保留，等功能稳定后再同步移动端体验。
+**班刻**是一款原创、开源、离线优先的轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play。项目包含 **Flutter Web 调试版**与 **Android 应用**（普通到岗通知、原生桌面/侧屏排班卡片）。
+
+**源码仓库**：<https://github.com/kkkknn/banlv-calendar> · **许可**：[MIT](LICENSE) · **第三方组件**：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ![班刻 · 浏览器调试版](docs/screenshots/web_preview.png)
 
 > 上图是 Edge 浏览器实际运行的桌面调试版（2026-12-21）：宽屏时 App 位于居中的手机比例画布中，窄窗口自动使用真实响应式布局。下文保留早期桌面 QA 预览与 OnePlus PYB110 真机验证记录。
 
-## 浏览器调试（当前推荐）
+## 浏览器调试（本地预览）
 
-**现在直接打开：<http://127.0.0.1:8088>**（本次会话已启动 `flutter run -d web-server`，端口 `8088`，本机访问）。
+启动后打开：<http://127.0.0.1:8088>（仅本机访问）。
 
 如果服务已停止，在项目根目录任选一种方式重新启动：
 
@@ -19,7 +24,6 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tool\run_web.ps1
 
 # 方式二：直接运行 Flutter
-$env:Path = 'E:\Code\Flutter\flutter\bin;' + $env:Path
 flutter run -d web-server --web-hostname=127.0.0.1 --web-port=8088
 ```
 
@@ -160,10 +164,12 @@ Deliverable APK（构建后复制到 `dist/`）：
 
 本机验证环境：Flutter 3.29.2 / Dart 3.7.2、JDK 17、Android SDK（compile/target 35）、Gradle 8.9、Gradle Plugin 8.5.2、Kotlin 1.9.0。Android 最低版本 8.0（API 26），原生提醒层使用 `java.time` 和 `NotificationChannel`。农历、节气、黄历与法定节假日由 MIT 许可的 [`lunar` 1.8.0](https://pub.dev/packages/lunar)（作者 6tail）离线计算；它是第三方开源历法依赖，本项目的品牌、界面与排班逻辑仍为原创实现。
 
+先安装 Flutter 3.29.x、JDK 17 与 Android SDK，并让 `flutter`、`java`、`adb` 可用。Windows PowerShell 示例：
+
 ```powershell
-$env:JAVA_HOME = 'E:\Code\Java\jdk-17.0.21.1+2'
-$env:ANDROID_HOME = 'E:\Code\AndroidLibrary'
-$env:Path = 'E:\Code\Flutter\flutter\bin;' + $env:JAVA_HOME + '\bin;' + $env:Path
+$env:JAVA_HOME = 'C:\Android\jdk-17'
+$env:ANDROID_HOME = 'C:\Android\Sdk'
+$env:Path = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
 
 flutter pub get
 flutter analyze
@@ -175,6 +181,8 @@ flutter build apk --release --target-platform android-arm64
 # 浏览器版检查
 flutter build web --release
 ```
+
+`tool/run_web.ps1` 与 `tool/install_wireless.ps1` 默认从 `PATH` 查找 Flutter/adb，也支持显式传入 `-FlutterPath`、`-AdbPath`、`-PhoneIp`。构建产物在 `build/`（Web 静态包在 `build/web`）；`dist/` 下的 APK 是本地发布产物，不入库，克隆后按上面命令重新生成。
 
 输出在 `build/app/outputs/flutter-apk/`：`app-debug.apk` 与 `app-release.apk`。Release 当前沿用 Flutter 模板的 debug keystore 签名，适合个人侧载测试；如以后要上架应用商店，请换成自己保管的正式发布密钥并重新评估签名与上架政策。
 
@@ -229,6 +237,7 @@ lib/
   screens/                        其余日历/轮班/统计/设置页面与底部选择面板
   widgets/editor_kit.dart         深松绿预览英雄卡、奶白分组面板、编辑器输入样式
   widgets/calendar_day_tile.dart  中性纸色日期格、农历/休班角标、袖珍班次色块
+  widgets/almanac_card.dart        底部当日黄历卡片（独立可复用组件）
   widgets/                        品牌标、卡片、选择器、通用控件
 assets/fonts/                     开源 Noto Sans SC Regular/Medium/Bold 与 OFL 许可证
 web/                              index.html / manifest / 原创 PWA 图标（浏览器入口）
@@ -240,14 +249,14 @@ android/app/src/main/res/layout/banlv_widget.xml   RemoteViews 卡片布局
 android/app/src/main/res/drawable*/             深松绿卡片底、11 个班次色块、启动器预览图
 android/app/src/main/res/xml/banlv_widget_info.xml  卡片尺寸、30 分钟兜底周期、预览元数据
 android/app/src/main/res/          原创自适应图标、启动页、通知小图标、主题色
-test/                              64 个领域/控制器/Widget 测试
+test/                              65 个领域/控制器/Widget 测试
 tool/                              run_web.ps1、无线安装、品牌素材生成（含 Web 图标）
 docs/screenshots/                  浏览器实测、历史桌面与真机截图
 ```
 
 ## 测试
 
-`flutter test` 当前 **64 项全部通过**，`flutter analyze` 无告警。覆盖：
+`flutter test` 当前 **65 项全部通过**，`flutter analyze` 无告警。覆盖：
 
 - 六天/四天周期、跨月、闰年、单日覆盖/显式清空/恢复、开始日前不铺班；
 - 今日/下一班、倒计时、跨夜当班、班次结束整点、休息日及未来首班；
@@ -259,6 +268,7 @@ docs/screenshots/                  浏览器实测、历史桌面与真机截图
 - 简化提醒与浏览器网关：状态不含精确闹钟字段；只授权通知后刷新启用态；同一份计划未授权时保留计划、授权后进入可送达状态。
 - 新版编辑器：新建班次页显示主题预览、分组与实时名称更新；新建模板页显示节奏预览、命名实时更新并可正常保存。
 - 农历与节假日：2026 春节正月初一、干支生肖、宜忌冲煞纳音；普通日冬月十三与缓存；2026 元旦调休 1 月 4 日记「班」、冬至节气替换农历日显示；2027 春节数据和 2028 不猜测节假日。
+- 性能与回归：黄历解析使用有上限的近期缓存，连续翻过数百天后不会无限积累；近期日期直接命中，淘汰项可重算得到相同结果。
 - 日期格样式与黄历：有班／休息／未排班单元格背景同为固定纸色；班次色块保留班次色且明显小于格高；农历十三、元旦「休」、调休「班」可见；底部黄历随选中日渲染并随翻月更新；360×800 窄屏无溢出。
 - Android 卡片数据：409 天快照覆盖昨天跨夜、本周、下周与一年多滚动；模板轮转、休息类型、单日改班、显式清空、未排班正确；周日晚间快照仍包含完整本周和下周；控制器启动、应用模板、改班、恢复时都会同步。
 - Android 原生卡片运行验证：在 API 30 模拟器构建、安装、长按桌面添加 3×2 AppWidget；实际核对当班、上班前、跨夜、休息、已下班与分钟跳动，并检查启动器无加载错误。
@@ -273,6 +283,16 @@ docs/screenshots/                  浏览器实测、历史桌面与真机截图
 4. **备份与恢复**：本地 SAF 文件选择、可校验的加密备份（仍不依赖云账号）。
 5. **薪酬估算**：按班次/节假日倍率、夜班津贴、小时工资估算，保持估算口径透明可关闭。
 6. 更多轮班规则：多套班表并行、临时换班双方确认、模板版本与历史冻结。
+
+---
+
+## 开源许可与贡献
+
+- 本项目源码以 **[MIT License](LICENSE)** 开源，欢迎 star、issue 与 pull request。
+- 第三方历法库 `lunar`（MIT）、内置 Noto Sans SC 字体（SIL OFL 1.1）等见 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**；字体许可原文随仓库保存。
+- 开发约定、环境与提交前检查见 **[CONTRIBUTING.md](CONTRIBUTING.md)**；版本变化见 **[CHANGELOG.md](CHANGELOG.md)**。
+- Pull request 合并前请在本地运行格式检查、`flutter analyze` 与 `flutter test`，并在描述中写明验证环境。
+- 班刻的名称、原创图标、界面设计与排班实现为本项目原创；Supershift 等第三方产品仅作为用户描述的功能参照，未使用其代码、素材、名称商标或私有接口。
 
 ---
 
