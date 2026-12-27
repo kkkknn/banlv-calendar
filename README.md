@@ -7,7 +7,7 @@
 
 **班刻**是一款原创、开源、离线优先的轮班日历。它把「选模板 → 自动铺班 → 单日微调 → 看统计」做成一条直观的路径：不需要账号、订阅、广告或 Google Play。项目包含 **Flutter Web 调试版**与 **Android 应用**（普通到岗通知、原生桌面/侧屏排班卡片）。
 
-**源码仓库**：<https://github.com/kkkknn/banlv-calendar> · **许可**：[MIT](LICENSE) · **第三方组件**：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+**源码仓库**：<https://github.com/kkkknn/banlv-calendar> · **下载**：[GitHub Releases v1.0.0](https://github.com/kkkknn/banlv-calendar/releases/tag/v1.0.0) · **许可**：[MIT](LICENSE) · **第三方组件**：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ![班刻 · 浏览器调试版](docs/screenshots/web_preview.png)
 
